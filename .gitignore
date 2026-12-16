@@ -1,0 +1,13 @@
+bin/
+obj/
+logs/
+screenshots/
+
+# iOS 编译产物
+*.ipa
+Payload/
+build/
+
+# 本地配置
+*.user
+.vs/

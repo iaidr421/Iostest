@@ -1,9 +1,0 @@
-{
-  "WdaBaseUrl": "http://127.0.0.1:8100",
-  "DeviceUdid": "7c92c3de0b27f8e69f048c793b4aeee3ffce02d9",
-  "TargetBundleId": "com.xingin.discover",
-  "HttpTimeoutSeconds": 30,
-  "AppLaunchWaitMilliseconds": 3000,
-  "LogDirectory": "logs",
-  "OutputDirectory": "screenshots"
-}
