@@ -26,7 +26,7 @@ jobs:
 
       - name: Bootstrap dependencies
         working-directory: wda
-        run: ./Scripts/bootstrap.sh -d
+        run: bash ./Scripts/bootstrap.sh -d
 
       - name: Build for testing without signing
         working-directory: wda
