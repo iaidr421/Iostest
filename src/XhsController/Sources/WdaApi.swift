@@ -65,6 +65,12 @@ final class WdaApi {
         _ = try await request("POST", "session/\(sid)/wda/apps/launch", body: ["bundleId": bundleId])
     }
 
+    /// 把已运行的目标 App 拉回前台（不重新启动，避免状态丢失）
+    func activateApp(_ bundleId: String) async throws {
+        guard let sid = sessionId else { throw WdaError.badResponse }
+        _ = try await request("POST", "session/\(sid)/wda/apps/activate", body: ["bundleId": bundleId])
+    }
+
     func getSource() async throws -> String {
         guard let sid = sessionId else { throw WdaError.badResponse }
         let data = try await request("GET", "session/\(sid)/source")

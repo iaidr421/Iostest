@@ -79,8 +79,9 @@ final class NoteParser: NSObject, XMLParserDelegate {
         let title = texts[0]
         guard !title.isEmpty, !isTimeText(title) else { return }
 
-        let author = texts.count > 2 ? texts[2] : ""
-        let likes = texts.count > 3 ? texts[3] : ""
+        // 实测卡片文本顺序：标题 / 作者 / 赞数
+        let author = texts[1]
+        let likes = texts[texts.count - 1]
         guard isLikeCount(likes) else { return }
 
         notes.append(NoteCell(
@@ -94,13 +95,35 @@ final class NoteParser: NSObject, XMLParserDelegate {
         ))
     }
 
+    /// 详情页「返回」按钮中心点（部分笔记布局取消边缘手势，只能点按钮）
+    static func backButtonCenter(_ xml: String) -> (x: Int, y: Int)? {
+        let pattern = "<XCUIElementTypeButton[^>]*label=\"返回\"[^>]*>"
+        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let ns = xml as NSString
+        guard let m = re.firstMatch(in: xml, range: NSRange(location: 0, length: ns.length)) else {
+            return nil
+        }
+        let tag = ns.substring(with: m.range)
+
+        func attr(_ name: String) -> Int? {
+            guard let r = tag.range(of: name + "=\"") else { return nil }
+            let rest = tag[r.upperBound...]
+            guard let q = rest.firstIndex(of: "\"") else { return nil }
+            return Int(rest[rest.startIndex..<q])
+        }
+
+        guard let x = attr("x"), let y = attr("y"),
+              let w = attr("width"), let h = attr("height") else { return nil }
+        return (x + w / 2, y + h / 2)
+    }
+
     private func isTimeText(_ text: String) -> Bool {
         text.contains("前发布") || text.contains("分钟前")
             || text.contains("小时前") || text.contains("天前")
     }
 
     private func isLikeCount(_ text: String) -> Bool {
-        if text.isEmpty { return true }
+        if text.isEmpty || text == "赞" { return true }
         var body = text
         if body.hasSuffix("万") {
             body.removeLast()
