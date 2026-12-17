@@ -54,8 +54,9 @@ final class NoteParser: NSObject, XMLParserDelegate {
             depthInCell = 1
         } else if depthInCell > 0 {
             depthInCell += 1
-            if elementName == "XCUIElementTypeStaticText" {
-                texts.append(attributeDict["label"] ?? "")
+            if elementName == "XCUIElementTypeStaticText",
+               let label = attributeDict["label"], !label.isEmpty {
+                texts.append(label)
             }
         }
     }
