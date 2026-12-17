@@ -35,12 +35,12 @@ final class AppState: ObservableObject {
                 _ = try await api.createSession()
                 log("会话已创建")
 
+                try KeepAlive.shared.start()
+                log("后台保活已开启（可按 Home 键切走）")
+
                 try await api.launchApp("com.xingin.discover")
                 log("已启动小红书，等待 3 秒")
                 try await Task.sleep(nanoseconds: 3_000_000_000)
-
-                try KeepAlive.shared.start()
-                log("后台保活已开启（可按 Home 键切走）")
 
                 let browser = Browser(api: api, log: log)
                 try await browser.run()
