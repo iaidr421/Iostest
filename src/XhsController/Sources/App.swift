@@ -28,8 +28,7 @@ final class AppState: ObservableObject {
         task = Task {
             do {
                 log("检查 WDA 服务...")
-                let ready = try await api.checkReady()
-                guard ready else { throw WdaError.notReady }
+                try await waitForWda()
                 log("WDA 就绪")
 
                 _ = try await api.createSession()
@@ -61,6 +60,35 @@ final class AppState: ObservableObject {
     func stop() {
         task?.cancel()
         status = "正在停止..."
+    }
+
+    /// 等待 WDA 就绪：每 2 秒探测一次，最多等 5 分钟（可用「停止」中断）
+    private func waitForWda(timeoutSeconds: Int = 300) async throws {
+        let deadline = Date().addingTimeInterval(TimeInterval(timeoutSeconds))
+        var attempt = 0
+
+        while true {
+            try Task.checkCancellation()
+
+            if (try? await api.checkReady()) == true {
+                status = "运行中"
+                return
+            }
+
+            attempt += 1
+            if Date() >= deadline {
+                throw WdaError.notReady
+            }
+
+            status = "等待 WDA 服务"
+            if attempt == 1 {
+                log("等待 WDA 服务（请先用电脑执行 ios runwda 启动 WDA），每 2 秒重试，最长 5 分钟")
+            } else if attempt % 15 == 0 {
+                log("仍在等待 WDA 服务，已等待 \(attempt * 2) 秒")
+            }
+
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+        }
     }
 
     private func log(_ text: String) {

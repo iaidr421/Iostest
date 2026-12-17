@@ -7,7 +7,7 @@ enum WdaError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notReady:
-            return "WDA 服务未就绪（请先用电脑执行 ios runwda 启动 WDA）"
+            return "等待 WDA 服务超时（请先用电脑执行 ios runwda 启动 WDA）"
         case .badResponse:
             return "WDA 响应格式异常"
         }
