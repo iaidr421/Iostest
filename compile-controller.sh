@@ -31,14 +31,16 @@ echo ""
 echo "[2/5] 准备源码 ..."
 if [ -d "$WORK_DIR/.git" ]; then
     cd "$WORK_DIR"
-    git fetch --quiet origin main || true
-    git reset --hard --quiet origin/main || true
+    # 不加 || true：拉取或重置失败必须立刻中断，否则会用旧源码编出旧包
+    git fetch origin main
+    git reset --hard origin/main
 else
     rm -rf "$WORK_DIR"
-    git clone --quiet "$REPO_URL" "$WORK_DIR"
+    git clone "$REPO_URL" "$WORK_DIR"
     cd "$WORK_DIR"
 fi
 echo "源码目录: $WORK_DIR"
+echo "当前提交: $(git log --oneline -1)"
 ls src/XhsController/Sources/*.swift
 
 # ---------- 3. 编译 ----------
