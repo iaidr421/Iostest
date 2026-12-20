@@ -3,72 +3,127 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>登录</title>
+  <meta name="theme-color" content="#F1F4F3">
+  <title>九尾狐 · 登录</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
-  <h1>设备登录</h1>
+<body class="page page-login">
+  <div class="body">
+    <div class="login-top">
+      <h1>九尾狐</h1>
+    </div>
 
-  <div class="card">
-    <div class="row" style="display:block">
-      <div class="label" style="margin-bottom:6px">用户名 / 手机号</div>
-      <input id="loginName" type="text" autocomplete="username" placeholder="请输入登录账号">
+    <form class="login-card" id="loginForm" autocomplete="off">
+      <label class="field">
+        <span>用户名</span>
+        <div class="field-box">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#95A39F" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="8" r="3.6"></circle>
+            <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"></path>
+          </svg>
+          <input id="loginName" name="username" type="text" placeholder="请输入用户名"
+                 autocomplete="username" autocapitalize="off" spellcheck="false">
+        </div>
+      </label>
+
+      <label class="field">
+        <span>密码</span>
+        <div class="field-box">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#95A39F" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <rect x="4.5" y="10" width="15" height="10" rx="3"></rect>
+            <path d="M8 10V7.6a4 4 0 0 1 8 0V10"></path>
+          </svg>
+          <input id="password" name="password" type="password" placeholder="请输入密码"
+                 autocomplete="current-password">
+          <button type="button" class="suffix-btn" id="pwToggle">显示</button>
+        </div>
+      </label>
+
+      <label class="remember">
+        <input type="checkbox" id="saveCredentials" checked>
+        <span class="cb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m5 12.5 4.5 4.5L19 7.5"></path>
+          </svg>
+        </span>
+        <span>保存用户名密码</span>
+      </label>
+
+      <p class="form-error" id="error" role="alert"></p>
+
+      <button class="btn btn-primary" type="submit" id="submit">登录</button>
+    </form>
+
+    <div class="login-foot">
+      <!-- 版本号与工程 MARKETING_VERSION / CURRENT_PROJECT_VERSION 保持一致；桥接暂不下发版本字段。 -->
+      <span class="version" id="version">版本 0.1.1 (Build 2)</span>
     </div>
-    <div class="row" style="display:block;margin-top:12px">
-      <div class="label" style="margin-bottom:6px">密码</div>
-      <input id="password" type="password" autocomplete="current-password" placeholder="请输入密码">
-    </div>
-    <label class="checkbox" style="margin-top:12px">
-      <input id="saveCredentials" type="checkbox" checked>
-      保存用户名密码（写入系统 Keychain，不落明文文件）
-    </label>
-    <div class="error" id="error"></div>
-    <button id="submit" style="margin-top:6px">登录</button>
   </div>
-
-  <p class="muted">
-    登录即完成设备注册/绑定，密钥随登录响应下发并存入系统钥匙串；
-    平台不接触密码，账号校验直连第三方。
-  </p>
-  <p class="muted" id="conn">连接状态：-</p>
 
   <script>
     (function () {
+      var form = document.getElementById('loginForm');
+      var nameInput = document.getElementById('loginName');
+      var pwInput = document.getElementById('password');
+      var saveBox = document.getElementById('saveCredentials');
       var errorEl = document.getElementById('error');
-      var connEl = document.getElementById('conn');
       var submit = document.getElementById('submit');
+      var toggle = document.getElementById('pwToggle');
 
       function showError(text) { errorEl.textContent = text || ''; }
 
-      function refresh(session) {
-        if (session && session.connection) { connEl.textContent = '连接状态：' + session.connection; }
-      }
+      toggle.addEventListener('click', function () {
+        var hidden = pwInput.type === 'password';
+        pwInput.type = hidden ? 'text' : 'password';
+        toggle.textContent = hidden ? '隐藏' : '显示';
+      });
 
-      submit.addEventListener('click', function () {
-        var loginName = document.getElementById('loginName').value.trim();
-        var password = document.getElementById('password').value;
-        var saveCredentials = document.getElementById('saveCredentials').checked;
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var loginName = nameInput.value.trim();
+        var password = pwInput.value;
         showError('');
 
-        if (!loginName || !password) { showError('请输入用户名与密码'); return; }
+        if (!loginName) {
+          showError('请输入用户名');
+          nameInput.focus();
+          return;
+        }
+        if (!password) {
+          showError('请输入密码');
+          pwInput.focus();
+          return;
+        }
+        if (!window.Emm2Native || typeof window.Emm2Native.invoke !== 'function') {
+          showError('原生桥接不可用，请在 App 内打开本页面');
+          return;
+        }
 
+        var label = submit.textContent;
         submit.disabled = true;
+        submit.textContent = '登录中…';
+
         window.Emm2Native.invoke('login', {
           loginName: loginName,
           password: password,
-          saveCredentials: saveCredentials
-        }).then(function (session) {
+          saveCredentials: saveBox.checked
+        }).then(function () {
           submit.disabled = false;
-          refresh(session);
+          submit.textContent = label;
+          pwInput.value = '';
         }).catch(function (err) {
           submit.disabled = false;
-          showError((err && (err.message || err.code)) || '登录失败');
+          submit.textContent = label;
+          showError((err && (err.message || err.code)) || '登录失败，请重试');
         });
       });
 
-      if (window.Emm2Native) {
-        window.Emm2Native.on('sessionChanged', refresh);
-        window.Emm2Native.invoke('getSession', {}).then(refresh).catch(function () {});
+      if (window.Emm2Native && typeof window.Emm2Native.on === 'function') {
+        window.Emm2Native.on('sessionChanged', function (session) {
+          if (session && session.loggedIn) {
+            showError('');
+          }
+        });
       }
     })();
   </script>

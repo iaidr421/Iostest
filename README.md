@@ -94,9 +94,9 @@ swift test
 | 本地日志 | `Logs/yyyy-MM-dd.log`，保留 3 天，每天 03:00 清理；密钥自动脱敏 |
 | WebView 桥 | `window.Emm2Native.invoke` 白名单 7 个方法，来源校验、参数校验 |
 | 页面事件 | `sessionChanged` / `taskStateChanged` / `noticeUpdated` / `balanceUpdated` |
-| WDA | `WdaClient`：`/status`、`/session`、launch/activate/source/screenshot/tap/swipe/keys/getPasteboard |
+| WDA | `WdaClient`：`/status`、`/session`、launch/activate/source/screenshot/tap/swipe/keys/getPasteboard；`ctx.app.openUrl` 另用 `/wda/activeAppInfo` 校验前台已切走 |
 | 脚本引擎 | JavaScriptCore 独立串行队列；`ctx` 全量方法签名按 §7.4 注入，步数上限、取消检查 |
-| 任务主线 | `TASK_PULL`/`TASK_ASSIGN` → 校验（WDA / 脚本缓存 / `runs ≤ 120`）→ `TASK_ACCEPT` + `TASK_ACCEPT_OK`（未收到就同 `attemptId` 重发，最多 2 次）→ 执行 → `TASK_RESULT` → `RESULT_ACK`（未确认就地退避重发 4 次，再进重连补发队列）→ 清理 → 再拉一条 |
+| 任务主线 | `TASK_PULL`/`TASK_ASSIGN` → 校验（WDA / 脚本缓存 / `runs ≤ 120`）→ `TASK_ACCEPT` + `TASK_ACCEPT_OK`（未收到就同 `attemptId` 重发，最多 2 次）→ 执行 → `TASK_RESULT` → `RESULT_ACK`（未确认就地退避重发 4 次，再进重连补发队列）→ 清理 → 再拉一条；「已开始且空闲」时另有 5 秒固定间隔的 `TASK_PULL` 兜底轮询（拿到单元或停止任务即停） |
 | 成功结果 | 只报完成状态：`plannedRuns`/`completedRuns`（宿主计数，`completeRun()` 幂等封顶）、`workUrl`（发布类 `TaskType 100/110/120` 必填）、`phase=finished`、`metrics`；`completedRuns = 0` 或发布类缺 `workUrl` 一律按 `RESULT_INVALID` |
 | 失败结果 | 自动采集失败截图（WDA `/screenshot` → JPEG q80）+ 控件树（`/source`）+ 执行前 10 分钟日志包，经 `MEDIA_BEGIN/END` 上传后带 `evidence` 与 `evidenceMediaIds` 上报；采集/上传失败只写 `metrics.evidenceIssues`，**不覆盖业务失败码** |
 | 超时与取消 | 单元超时（`timeoutSec`，缺省 `runs × 60 + 180`）由宿主强杀并报 `TASK_TIMEOUT`；`TASK_CANCEL` 只回 `TASK_CANCEL_ACK`（终态归服务端），本端「停止任务」发 `TASK_STOP` 不重复报结果 |
@@ -116,7 +116,6 @@ swift test
 | 脚本包格式 | 客户端把脚本包正文按 **UTF-8 的 `main.js` 文本**落盘；若服务端实际下发 zip/目录包，需要补解包（本工程未引入压缩库）。本地联调仍可放 `Documents/Scripts/dev-override.js`（代码里有明确告警日志） |
 | 证据上传的服务端侧 | 客户端 `MEDIA_*` 上传与降级队列均已实现，但服务端 `MEDIA_*` 处理器尚未实现，实际会走到 `EVIDENCE_UPLOAD_FAILED` 并进入待补传队列 |
 | 控件定位 | `ctx.ui.find/exists/waitFor/tap/type/pickFromAlbum` 返回占位失败（未做控件树原生解析） |
-| `ctx.app.openUrl` | 返回 `APP_LAUNCH_FAILED`（WDA 无稳定 URL 打开接口，需真机验证 deep link） |
 | webToken | `sessionJSON` 里固定 `null`，服务端换取接口未提供；页面不得据此做权限判断 |
 | 余额/公告/提现/客服 | 页面只做静态展示与占位提示，未接 `/api/v1/*` |
 | PiP 远端开关 | `client.pip.enabled` 在服务端 `HELLO_OK` 中还没有字段，目前只用本地缓存值 |
@@ -127,8 +126,8 @@ swift test
 ## 待确认（与草案/服务端不一致或文档未定）
 
 1. **`TASK_RESULT` / `TASK_ACCEPT` / `TASK_REJECT` 的字段名**：附录 B.2/B.3 给了 `TASK_RESULT` 全量字段，已按原文实现；
-   `TASK_ACCEPT`（`taskId`/`attemptId`/`missingMedia`）与 `TASK_REJECT`（`taskId`/`attemptId`/`reason`/`message`）
-   文档只有文字描述没有报文样例，服务端实现时需要对齐字段名。
+   `TASK_ACCEPT`（`taskId`/`attemptId`/`missingMedia`）与 `TASK_REJECT`（`taskId`/`attemptId`/`failCode`/`failReason`，
+   已对齐服务端 `TaskRejectRequest`）文档只有文字描述没有报文样例，服务端改字段时需同步客户端。
 2. **脚本按需拉取指令方向（已对齐）**：§5.3 将 `SCRIPT_SYNC` 定为**双向**——C→S 是按需拉取请求
    （`scriptVersionId`/`scriptCode`/`packageSha256`），S→C 是版本信息与推送声明（`transferId`/`chunkSize`/签名）；
    服务端回 `SCRIPT_SYNC` 后经 `MEDIA_PUSH(purpose=script)` 推包，客户端安装完成后回 `SCRIPT_ACK`（安装结果）。
@@ -148,6 +147,12 @@ swift test
 8. **`ctx.media.fetch(ref)` 的匹配依据（已对齐）**：附录 B.1 的 `mediaList` 只有 `mediaId`/`sha256`/`sizeBytes`/`mime`，
    没有 URL。`ref` 按「等于 `sha256`（64 位十六进制，忽略大小写）→ 等于 `mediaId` 文本 → 以 `/<mediaId>` 结尾」
    顺序匹配清单项（§7.4）；未命中回 `MEDIA_NOT_READY`。脚本不要拼 URL。
+9. **`ctx.app.openUrl` 的实现口径**：只接受 `https`（方案 §7.4 不允许任意 scheme 探测）。脚本在后台执行时，
+   先用 WDA `activate` 把本 App 切到前台，再调用 `UIApplication.open`，随后用 `/wda/activeAppInfo` 校验
+   前台确实切到 `ctx.app.launch/activate` 指定的目标 App（脚本未先 launch 时退化为「不再是本 App」）；
+   任一步失败返回 `APP_LAUNCH_FAILED`（WDA 自身不可用时返回 `WDA_NOT_READY`/`WDA_TIMEOUT`）。
+   目标 App 是否被拉起取决于它的通用链接（Universal Link）登记情况——小红书需真机确认 `xhslink.com` /
+   `www.xiaohongshu.com` 能直接进笔记页；若系统落到 Safari，`openUrl` 会报 `APP_LAUNCH_FAILED`（前台不是小红书）。
 
 ## 编译时可能遇到的坑
 

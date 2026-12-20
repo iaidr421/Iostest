@@ -3,116 +3,450 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F1F4F3">
   <title>任务</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
-  <h1>任务 <span class="badge" id="state">空闲</span></h1>
+<body class="page">
+  <div class="body">
+    <div class="hello stagger">
+      <div class="who">
+        <h1 id="greeting">你好</h1>
+        <div class="dev" id="deviceLineWrap">
+          <span class="live"></span>
+          <span id="deviceLine">连接状态 -</span>
+        </div>
+      </div>
+      <button class="icon-btn bell" id="bellBtn" aria-label="公告">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 9.5a6 6 0 1 0-12 0c0 3.2-1.2 4.6-1.9 5.4-.4.5-.1 1.3.6 1.3h14.6c.7 0 1-.8.6-1.3-.7-.8-1.9-2.2-1.9-5.4Z"></path>
+          <path d="M9.6 19.2a2.6 2.6 0 0 0 4.8 0"></path>
+        </svg>
+        <span class="badge" id="bellBadge" hidden>0</span>
+      </button>
+    </div>
 
-  <div class="card">
-    <div class="row"><span class="label">当前用户</span><span class="value" id="userName">-</span></div>
-    <div class="row"><span class="label">设备编号</span><span class="value" id="deviceNo">-</span></div>
-    <div class="row"><span class="label">连接状态</span><span class="value" id="connection">-</span></div>
-    <div class="row"><span class="label">WDA</span><span class="value" id="wda">-</span></div>
-    <div class="row"><span class="label">今日已执行</span><span class="value" id="runs">0</span></div>
-  </div>
-
-  <div class="card">
-    <button id="startBtn">开始任务</button>
-    <button id="stopBtn" class="danger" style="margin-top:10px" disabled>停止任务</button>
-    <div id="confirmBox" hidden style="margin-top:12px">
-      <p class="muted">确认停止任务？停止后该设备不再领取新任务，直到再次开始。</p>
-      <div class="row">
-        <button id="confirmStop" class="danger" style="margin-right:8px">确认停止</button>
-        <button id="cancelStop" class="secondary">取消</button>
+    <div class="hero stagger">
+      <div class="hero-top">
+        <span class="status-pill off" id="statusPill">
+          <span class="dot"></span><span id="statusText">已停止接单</span>
+        </span>
+        <span class="unit-no" id="unitNo">单并发</span>
+      </div>
+      <div class="hero-figure">
+        <span class="big num" id="todayCount">0</span>
+        <span class="label">今日完成单元</span>
+      </div>
+      <p class="hero-summary">
+        <span id="summary">空闲</span>
+        <span id="runDur" class="dur" hidden>· 本次运行 <span id="runClock">00:00:00</span></span>
+      </p>
+      <div class="hero-actions">
+        <button class="btn btn-primary" id="startBtn">开始任务</button>
+        <button class="btn btn-ghost" id="stopBtn" disabled>停止任务</button>
       </div>
     </div>
-    <p class="muted" id="summary">空闲</p>
+
+    <div class="quick stagger">
+      <button id="quickNotice">
+        <span class="qi">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 10v4a2 2 0 0 0 2 2h1l3.4 3.4c.6.6 1.6.2 1.6-.7V5.3c0-.9-1-1.3-1.6-.7L7 8H6a2 2 0 0 0-2 2Z"></path>
+            <path d="M16.5 8.6a5 5 0 0 1 0 6.8"></path>
+          </svg>
+        </span>
+        公告
+      </button>
+      <button id="quickWithdraw">
+        <span class="qi orange">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 4v11"></path>
+            <path d="m7.5 10.5 4.5 4.5 4.5-4.5"></path>
+            <path d="M5 20h14"></path>
+          </svg>
+        </span>
+        提现
+      </button>
+      <button id="quickSupport">
+        <span class="qi">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4.5 13.5a7.5 7.5 0 0 1 15 0"></path>
+            <rect x="3" y="13" width="4" height="6.5" rx="2"></rect>
+            <rect x="17" y="13" width="4" height="6.5" rx="2"></rect>
+            <path d="M19 19.5v.8a2.7 2.7 0 0 1-2.7 2.7H14"></path>
+          </svg>
+        </span>
+        客服
+      </button>
+    </div>
+
+    <div class="sec-head stagger">
+      <h3>公告</h3>
+      <span class="link" id="moreNotice">查看全部</span>
+    </div>
+    <div class="card home-notices stagger" id="homeNotices"></div>
   </div>
 
-  <p class="muted">
-    开始任务后由原生领取执行单元并在前台创建画中画浮窗；
-    浮窗只显示状态与计时，停止任务只能在 App 内操作。
-  </p>
+  <div class="mask" id="mask"></div>
+
+  <div class="sheet" id="stopSheet">
+    <div class="grab"></div>
+    <h3>确认停止任务？</h3>
+    <p class="sub">停止后本设备不再领取新任务，正在执行的单元会被立即取消。</p>
+    <div class="sheet-actions">
+      <button class="btn btn-accent" id="confirmStop">停止任务</button>
+      <button class="btn btn-dark" data-close-sheet>继续执行</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     (function () {
-      var stateEl = document.getElementById('state');
+      var greetingEl = document.getElementById('greeting');
+      var deviceLineWrap = document.getElementById('deviceLineWrap');
+      var deviceLine = document.getElementById('deviceLine');
+      var bellBtn = document.getElementById('bellBtn');
+      var bellBadge = document.getElementById('bellBadge');
+      var statusPill = document.getElementById('statusPill');
+      var statusText = document.getElementById('statusText');
+      var unitNo = document.getElementById('unitNo');
+      var todayCount = document.getElementById('todayCount');
       var summaryEl = document.getElementById('summary');
+      var runDur = document.getElementById('runDur');
+      var runClock = document.getElementById('runClock');
       var startBtn = document.getElementById('startBtn');
       var stopBtn = document.getElementById('stopBtn');
-      var confirmBox = document.getElementById('confirmBox');
+      var homeNotices = document.getElementById('homeNotices');
+      var mask = document.getElementById('mask');
+      var stopSheet = document.getElementById('stopSheet');
       var confirmStop = document.getElementById('confirmStop');
-      var cancelStop = document.getElementById('cancelStop');
-      var runsEl = document.getElementById('runs');
+      var toastEl = document.getElementById('toast');
 
-      function applySession(session) {
-        if (!session) { return; }
-        document.getElementById('userName').textContent = session.userName || '-';
-        document.getElementById('deviceNo').textContent = session.deviceNo || '-';
-        document.getElementById('connection').textContent = session.connection || '-';
+      var deviceNoText = '';
+      var connectionText = '未连接';
+      var running = false;
+      var runSeconds = 0;
+      var runTimer = null;
+      var toastTimer = null;
+      var noticeItems = [];
+
+      /* ---------- 通用 ---------- */
+
+      function toast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1800);
+      }
+
+      function openSheet() {
+        mask.classList.add('show');
+        stopSheet.classList.add('show');
+      }
+
+      function closeSheet() {
+        mask.classList.remove('show');
+        stopSheet.classList.remove('show');
+      }
+
+      function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+      function clockText(total) {
+        var h = Math.floor(total / 3600);
+        var m = Math.floor((total % 3600) / 60);
+        var s = total % 60;
+        return pad(h) + ':' + pad(m) + ':' + pad(s);
+      }
+
+      function shortDate(value) {
+        if (!value) { return ''; }
+        var text = String(value);
+        var date = new Date(text);
+        if (isNaN(date.getTime())) { return text; }
+        return pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+      }
+
+      function tagClass(item) {
+        var tag = String(item.tag || item.category || '');
+        if (tag === '结算') { return 'warm'; }
+        if (tag === '任务' || tag === '客户端') { return 'grey'; }
+        return '';
+      }
+
+      function itemText(item) {
+        return String(item.summary || item.digest || item.content || item.body || '');
+      }
+
+      /* ---------- 任务状态 ---------- */
+
+      function renderTaskState() {
+        statusPill.classList.toggle('off', !running);
+        statusText.textContent = running ? '任务运行中' : '已停止接单';
+        startBtn.disabled = running;
+        stopBtn.disabled = !running;
+      }
+
+      function syncRunTimer() {
+        if (running) {
+          runDur.hidden = false;
+          runClock.textContent = clockText(runSeconds);
+          if (!runTimer) {
+            runTimer = setInterval(function () {
+              runSeconds += 1;
+              runClock.textContent = clockText(runSeconds);
+            }, 1000);
+          }
+        } else {
+          runDur.hidden = true;
+          runSeconds = 0;
+          runClock.textContent = '00:00:00';
+          if (runTimer) {
+            clearInterval(runTimer);
+            runTimer = null;
+          }
+        }
       }
 
       function applyTask(payload) {
         if (!payload) { return; }
-        var running = !!payload.running;
-        stateEl.textContent = running ? '进行中' : '空闲';
-        startBtn.disabled = running;
-        stopBtn.disabled = !running;
-        if (payload.summary) { summaryEl.textContent = payload.summary; }
+        if (typeof payload.running === 'boolean') {
+          if (payload.running && !running) { runSeconds = 0; }
+          running = payload.running;
+        }
         if (typeof payload.completedRunsToday === 'number') {
-          runsEl.textContent = payload.completedRunsToday;
+          todayCount.textContent = String(payload.completedRunsToday);
+        }
+        if (payload.summary) { summaryEl.textContent = payload.summary; }
+        if (payload.taskId) {
+          unitNo.textContent = '单并发 · ' + String(payload.taskId).slice(0, 12);
+        } else if (!running) {
+          unitNo.textContent = '单并发';
+        }
+        renderTaskState();
+        syncRunTimer();
+      }
+
+      function renderDeviceLine() {
+        deviceLine.textContent = deviceNoText ? '设备 ' + deviceNoText + ' · ' + connectionText : connectionText;
+        deviceLineWrap.classList.toggle('off', connectionText !== '在线');
+      }
+
+      function applySession(session) {
+        if (!session) { return; }
+        var name = session.userName || '';
+        var hour = new Date().getHours();
+        var greet = hour < 6 ? '凌晨好' : hour < 12 ? '上午好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+        greetingEl.textContent = name ? greet + '，' + name : greet;
+
+        connectionText = session.connection || '未连接';
+        deviceNoText = session.deviceNo || '';
+        renderDeviceLine();
+
+        if (typeof session.taskRunning === 'boolean' && !running) {
+          running = session.taskRunning;
+          renderTaskState();
+          syncRunTimer();
         }
       }
 
-      function refreshDevice() {
-        window.Emm2Native.invoke('getDeviceStatus', {}).then(function (status) {
-          document.getElementById('wda').textContent = status.wdaReady ? '就绪' : ('未就绪 ' + (status.wdaDetail || ''));
-          document.getElementById('connection').textContent = status.connection || '-';
-          stateEl.textContent = status.taskRunning ? '进行中' : '空闲';
-        }).catch(function () {});
+      /* ---------- 公告 ---------- */
+
+      function setUnread(count) {
+        var value = typeof count === 'number' ? count : 0;
+        if (value > 0) {
+          bellBadge.hidden = false;
+          bellBadge.textContent = value > 99 ? '99+' : String(value);
+        } else {
+          bellBadge.hidden = true;
+        }
       }
 
+      function pickItems(payload) {
+        if (!payload) { return null; }
+        var list = payload.items || payload.list || payload.notices;
+        return Object.prototype.toString.call(list) === '[object Array]' ? list : null;
+      }
+
+      function renderHomeNotices() {
+        homeNotices.textContent = '';
+        if (!noticeItems.length) {
+          var empty = document.createElement('p');
+          empty.className = 'empty-line';
+          empty.textContent = '暂无公告';
+          homeNotices.appendChild(empty);
+          return;
+        }
+
+        noticeItems.slice(0, 2).forEach(function (item, index) {
+          var wrap = document.createElement('div');
+          wrap.className = 'hn-item' + (index === 0 ? ' open' : '');
+
+          var head = document.createElement('button');
+          head.type = 'button';
+          head.className = 'hn-head';
+
+          var tag = document.createElement('span');
+          tag.className = 'tag ' + tagClass(item);
+          tag.textContent = String(item.tag || item.category || '公告');
+
+          var title = document.createElement('span');
+          title.className = 'hn-title';
+          title.textContent = String(item.title || '（无标题）');
+
+          var time = document.createElement('span');
+          time.className = 'hn-time';
+          time.textContent = shortDate(item.time || item.publishedAt || item.createdAt);
+
+          var plus = document.createElement('span');
+          plus.className = 'hn-plus';
+          plus.textContent = '+';
+
+          head.appendChild(tag);
+          head.appendChild(title);
+          head.appendChild(time);
+          head.appendChild(plus);
+
+          var body = document.createElement('div');
+          body.className = 'hn-a';
+          var inner = document.createElement('div');
+          var text = document.createElement('p');
+          text.textContent = itemText(item);
+          inner.appendChild(text);
+          body.appendChild(inner);
+
+          wrap.appendChild(head);
+          wrap.appendChild(body);
+          homeNotices.appendChild(wrap);
+        });
+      }
+
+      function applyNotice(payload) {
+        if (!payload) { return; }
+        var list = pickItems(payload);
+        if (list) {
+          noticeItems = list;
+          renderHomeNotices();
+        }
+        if (typeof payload.unread === 'number') {
+          setUnread(payload.unread);
+        } else if (list) {
+          var count = 0;
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].unread === true) { count += 1; }
+          }
+          setUnread(count);
+        }
+      }
+
+      function focusNotices() {
+        if (!noticeItems.length) {
+          toast('暂无公告');
+          return;
+        }
+        homeNotices.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        var first = homeNotices.querySelector('.hn-item');
+        if (first) { first.classList.add('open'); }
+        toast('更多公告请在底部「公告」标签查看');
+      }
+
+      /* ---------- 交互 ---------- */
+
+      homeNotices.addEventListener('click', function (e) {
+        var head = e.target.closest ? e.target.closest('.hn-head') : null;
+        if (!head) { return; }
+        var item = head.parentNode;
+        var wasOpen = item.classList.contains('open');
+        var all = homeNotices.querySelectorAll('.hn-item');
+        for (var i = 0; i < all.length; i++) { all[i].classList.remove('open'); }
+        if (!wasOpen) { item.classList.add('open'); }
+      });
+
+      bellBtn.addEventListener('click', focusNotices);
+      document.getElementById('moreNotice').addEventListener('click', focusNotices);
+      document.getElementById('quickNotice').addEventListener('click', focusNotices);
+      document.getElementById('quickWithdraw').addEventListener('click', function () {
+        toast('请使用底部「提现」标签');
+      });
+      document.getElementById('quickSupport').addEventListener('click', function () {
+        toast('请使用底部「客服」标签');
+      });
+
       startBtn.addEventListener('click', function () {
+        if (!window.Emm2Native || typeof window.Emm2Native.invoke !== 'function') {
+          toast('原生桥接不可用');
+          return;
+        }
         startBtn.disabled = true;
         window.Emm2Native.invoke('startTask', {}).then(function () {
-          applyTask({ running: true, summary: '已开始，等待任务下发' });
-          refreshDevice();
+          running = true;
+          runSeconds = 0;
+          renderTaskState();
+          syncRunTimer();
+          toast('已开始接单，正在拉取任务');
         }).catch(function (err) {
           startBtn.disabled = false;
-          summaryEl.textContent = (err && (err.message || err.code)) || '开始失败';
+          toast((err && (err.message || err.code)) || '开始失败');
         });
       });
 
       stopBtn.addEventListener('click', function () {
-        // 用页面内确认块代替 window.confirm（WKWebView 未实现 WKUIDelegate 时 confirm 会被静默忽略）。
-        confirmBox.hidden = false;
-        stopBtn.disabled = true;
+        if (!running) { return; }
+        openSheet();
       });
 
-      cancelStop.addEventListener('click', function () {
-        confirmBox.hidden = true;
-        stopBtn.disabled = false;
-      });
+      mask.addEventListener('click', closeSheet);
+
+      var closeButtons = stopSheet.querySelectorAll('[data-close-sheet]');
+      for (var i = 0; i < closeButtons.length; i++) {
+        closeButtons[i].addEventListener('click', closeSheet);
+      }
 
       confirmStop.addEventListener('click', function () {
-        confirmBox.hidden = true;
+        if (!window.Emm2Native || typeof window.Emm2Native.invoke !== 'function') {
+          closeSheet();
+          toast('原生桥接不可用');
+          return;
+        }
+        confirmStop.disabled = true;
         window.Emm2Native.invoke('stopTask', { reason: 'USER_STOPPED' }).then(function () {
-          applyTask({ running: false, summary: '已停止' });
-          stopBtn.disabled = true;
-          startBtn.disabled = false;
+          confirmStop.disabled = false;
+          running = false;
+          renderTaskState();
+          syncRunTimer();
+          closeSheet();
+          toast('任务已停止，本设备不再领取新任务');
         }).catch(function (err) {
-          summaryEl.textContent = (err && (err.message || err.code)) || '停止失败';
-          stopBtn.disabled = false;
+          confirmStop.disabled = false;
+          closeSheet();
+          toast((err && (err.message || err.code)) || '停止失败');
         });
       });
 
-      if (window.Emm2Native) {
+      /* ---------- 桥接订阅 ---------- */
+
+      if (window.Emm2Native && typeof window.Emm2Native.on === 'function') {
         window.Emm2Native.on('sessionChanged', applySession);
         window.Emm2Native.on('taskStateChanged', applyTask);
+        window.Emm2Native.on('noticeUpdated', applyNotice);
         window.Emm2Native.invoke('getSession', {}).then(applySession).catch(function () {});
-        refreshDevice();
+        window.Emm2Native.invoke('getDeviceStatus', {}).then(function (status) {
+          if (!status) { return; }
+          if (status.taskSummary) { summaryEl.textContent = status.taskSummary; }
+          if (typeof status.taskRunning === 'boolean' && !running) {
+            running = status.taskRunning;
+            renderTaskState();
+            syncRunTimer();
+          }
+          if (status.connection) {
+            connectionText = status.connection;
+            renderDeviceLine();
+          }
+        }).catch(function () {});
       }
+
+      renderTaskState();
+      renderHomeNotices();
     })();
   </script>
 </body>

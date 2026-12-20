@@ -3,51 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F1F4F3">
   <title>客服</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
-  <h1>客服</h1>
-
-  <div class="card">
-    <div class="row"><span class="label">设备编号</span><span class="value" id="deviceNo">-</span></div>
-    <div class="row"><span class="label">连接状态</span><span class="value" id="connection">-</span></div>
-    <p class="muted">提交问题时请附上设备编号；客服侧不提供、也不会索取设备密钥与任务参数。</p>
+<body class="page">
+  <div class="nav">
+    <div class="nav-side"></div>
+    <h2>客服中心</h2>
+    <div class="nav-side right"></div>
   </div>
 
-  <h2>常见问题</h2>
-  <div class="card">
-    <p><strong>WDA 未就绪怎么办？</strong><br>请在自己的 PC 上手动启动 WebDriverAgent，并保持手机与 PC 连接；客户端只探测 127.0.0.1:8100，不会自动拉起。</p>
+  <div class="body support-body">
+    <p class="support-empty stagger">客服功能正在接入中，如需帮助请稍后再来。</p>
   </div>
-  <div class="card">
-    <p><strong>提示设备未授权？</strong><br>设备密钥可能已被吊销（DEVICE_REVOKE）。请重新登录；连续鉴权失败 6 次后客户端会停止重连。</p>
-  </div>
-  <div class="card">
-    <p><strong>浮窗被关掉了任务还在跑吗？</strong><br>在跑。画中画浮窗只用于展示状态与计时，关闭后任务继续，回 App 可看到最新状态。</p>
-  </div>
-
-  <div class="card">
-    <button id="contact" class="secondary">联系人工客服</button>
-    <p class="muted" id="result"></p>
-  </div>
-
-  <script>
-    (function () {
-      document.getElementById('contact').addEventListener('click', function () {
-        window.Emm2Native.invoke('openSupport', {}).then(function () {
-          document.getElementById('result').textContent = '客服通道尚未接通（占位）：需服务端工单或外链地址。';
-        }).catch(function (err) {
-          document.getElementById('result').textContent = (err && (err.message || err.code)) || '打开失败';
-        });
-      });
-
-      if (window.Emm2Native) {
-        window.Emm2Native.invoke('getSession', {}).then(function (session) {
-          document.getElementById('deviceNo').textContent = session.deviceNo || '-';
-          document.getElementById('connection').textContent = session.connection || '-';
-        }).catch(function () {});
-      }
-    })();
-  </script>
 </body>
 </html>

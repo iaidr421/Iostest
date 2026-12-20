@@ -35,6 +35,8 @@
 
 - [ ] 真机签名安装成功（改 Bundle Identifier + 选 Team；参考方案 §8.7、§8.8）。
 - [ ] 手动启动 WDA 后，`127.0.0.1:8100/status` 返回 `ready=true`，客户端状态条变「WDA 就绪」。
+- [ ] `ctx.app.openUrl(https://xhslink.com/...)`：WDA 先把本 App 切到前台，`UIApplication.open` 后系统拉起小红书（`/wda/activeAppInfo` 显示 `com.xingin.discover`）并停在笔记详情页；打不开时脚本收到 `APP_LAUNCH_FAILED`（不得假成功）。
+- [ ] `ctx.app.openUrl` 非 https 入参被拒绝（`APP_LAUNCH_FAILED`），且不会去探测本机其它 scheme。
 - [ ] WDA 未启动时「开始任务」被拒绝并提示 `ENV_NOT_READY`（不应假装在线）。
 - [ ] 画中画：开始任务后出现小窗、计时每秒走动；切到其它 App 仍可见；系统控件关闭后任务继续且回 App 有提示。
 - [ ] 画中画不支持时降级为 App 内横幅，任务不受影响。

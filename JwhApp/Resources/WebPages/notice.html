@@ -3,44 +3,285 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F1F4F3">
   <title>公告</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
-  <h1>通知公告 <span class="badge" id="unread" hidden>0</span></h1>
+<body class="page">
+  <section class="view" id="listView">
+    <div class="nav">
+      <div class="nav-side"></div>
+      <h2>通知公告</h2>
+      <div class="nav-side right">
+        <button class="icon-btn" id="readAll" aria-label="全部已读">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m4 12.5 3.5 3.5L15 8.5"></path>
+            <path d="m11 15 1 1 6.5-7"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="body" id="listBody">
+      <div id="noticeList"></div>
+      <p class="notice-empty" id="noticeEmpty">暂无公告</p>
+    </div>
+  </section>
 
-  <div class="card">
-    <div class="row"><span class="value">客户端更新说明</span><span class="label">置顶</span></div>
-    <p class="muted">
-      当前为客户端工程骨架，公告正文由服务端 <code>/api/v1/notices</code> 提供，
-      接通知接口后此处展示列表、详情与已读标记。
-    </p>
-  </div>
+  <section class="view" id="detailView" hidden>
+    <div class="nav">
+      <div class="nav-side">
+        <button class="icon-btn" id="backBtn" aria-label="返回">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m14.5 5-7 7 7 7"></path>
+          </svg>
+        </button>
+      </div>
+      <h2>公告详情</h2>
+      <div class="nav-side right"></div>
+    </div>
+    <div class="body" id="detailBodyScroll">
+      <div class="detail-head">
+        <span class="tag" id="detailTag"></span>
+        <h1 id="detailTitle"></h1>
+        <div class="detail-meta"><span id="detailTime"></span></div>
+      </div>
+      <div class="article" id="detailContent"></div>
+      <div class="detail-foot">
+        <span>九尾狐运营中心</span>
+        <span id="detailState"></span>
+      </div>
+    </div>
+  </section>
 
-  <div class="card">
-    <div class="row"><span class="value">维护窗口</span><span class="label">占位</span></div>
-    <p class="muted">维护模式下客户端停止接单（DEVICE_MAINT），恢复后自动接单。</p>
-  </div>
-
-  <p class="muted">未读角标随心跳 HEARTBEAT_ACK.hasPending 由原生推送刷新（事件 noticeUpdated）。</p>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     (function () {
-      var unreadEl = document.getElementById('unread');
+      var listView = document.getElementById('listView');
+      var detailView = document.getElementById('detailView');
+      var listBody = document.getElementById('listBody');
+      var detailScroll = document.getElementById('detailBodyScroll');
+      var noticeList = document.getElementById('noticeList');
+      var noticeEmpty = document.getElementById('noticeEmpty');
+      var detailTag = document.getElementById('detailTag');
+      var detailTitle = document.getElementById('detailTitle');
+      var detailTime = document.getElementById('detailTime');
+      var detailContent = document.getElementById('detailContent');
+      var detailState = document.getElementById('detailState');
+      var toastEl = document.getElementById('toast');
 
-      function applyUnread(unread) {
-        var count = (unread && unread.unread) || 0;
-        if (count > 0) {
-          unreadEl.hidden = false;
-          unreadEl.textContent = String(count);
-        } else {
-          unreadEl.hidden = true;
+      var items = [];
+      var readIds = {};
+      var unreadCount = 0;
+      var toastTimer = null;
+
+      function toast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1800);
+      }
+
+      function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+      function fullDate(value) {
+        if (!value) { return ''; }
+        var text = String(value);
+        var date = new Date(text);
+        if (isNaN(date.getTime())) { return text; }
+        return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+          ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+      }
+
+      function shortDate(value) {
+        if (!value) { return ''; }
+        var text = String(value);
+        var date = new Date(text);
+        if (isNaN(date.getTime())) { return text; }
+        return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+      }
+
+      function tagClass(item) {
+        var tag = String(item.tag || item.category || '');
+        if (tag === '结算') { return 'warm'; }
+        if (tag === '任务' || tag === '客户端') { return 'grey'; }
+        return '';
+      }
+
+      function itemKey(item, index) {
+        if (item && item.id !== undefined && item.id !== null) { return String(item.id); }
+        return 'index-' + index;
+      }
+
+      function isUnread(item, index) {
+        var key = itemKey(item, index);
+        if (readIds[key]) { return false; }
+        if (item && item.unread === true) { return true; }
+        if (item && item.read === false) { return true; }
+        return false;
+      }
+
+      function itemSummary(item) {
+        return String((item && (item.summary || item.digest || item.content || item.body)) || '');
+      }
+
+      function renderList() {
+        noticeList.textContent = '';
+
+        if (!items.length) {
+          noticeEmpty.hidden = false;
+          noticeEmpty.textContent = '暂无公告';
+          return;
+        }
+        noticeEmpty.hidden = true;
+
+        items.forEach(function (item, index) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'notice stagger';
+          button.setAttribute('data-index', String(index));
+
+          var top = document.createElement('div');
+          top.className = 'n-top';
+
+          var tag = document.createElement('span');
+          tag.className = 'tag ' + tagClass(item);
+          tag.textContent = String(item.tag || item.category || '公告');
+          top.appendChild(tag);
+
+          if (isUnread(item, index)) {
+            var dot = document.createElement('span');
+            dot.className = 'unread';
+            top.appendChild(dot);
+          }
+
+          var time = document.createElement('span');
+          time.className = 'time';
+          time.textContent = shortDate(item.time || item.publishedAt || item.createdAt);
+          top.appendChild(time);
+
+          var title = document.createElement('h3');
+          title.textContent = String(item.title || '（无标题）');
+
+          var summary = document.createElement('p');
+          summary.textContent = itemSummary(item);
+
+          button.appendChild(top);
+          button.appendChild(title);
+          button.appendChild(summary);
+          noticeList.appendChild(button);
+        });
+      }
+
+      function markRead(index) {
+        var item = items[index];
+        if (!item) { return; }
+        readIds[itemKey(item, index)] = true;
+        if (unreadCount > 0) { unreadCount -= 1; }
+        renderList();
+      }
+
+      function renderArticle(text) {
+        detailContent.textContent = '';
+        var blocks = String(text || '').split(/\n{2,}/);
+        var wrote = false;
+        blocks.forEach(function (block) {
+          var trimmed = block.trim();
+          if (!trimmed) { return; }
+          var p = document.createElement('p');
+          p.textContent = trimmed;
+          detailContent.appendChild(p);
+          wrote = true;
+        });
+        if (!wrote) {
+          var empty = document.createElement('p');
+          empty.textContent = '该公告暂无正文。';
+          detailContent.appendChild(empty);
         }
       }
 
-      if (window.Emm2Native) {
-        window.Emm2Native.on('noticeUpdated', applyUnread);
+      function openDetail(index) {
+        var item = items[index];
+        if (!item) { return; }
+
+        detailTag.className = 'tag ' + tagClass(item);
+        detailTag.textContent = String(item.tag || item.category || '公告');
+        detailTitle.textContent = String(item.title || '（无标题）');
+        detailTime.textContent = fullDate(item.time || item.publishedAt || item.createdAt);
+        renderArticle(item.content || item.body || item.summary || item.digest || '');
+
+        markRead(index);
+        detailState.textContent = '已读';
+
+        listView.hidden = true;
+        detailView.hidden = false;
+        detailScroll.scrollTop = 0;
       }
+
+      function backToList() {
+        detailView.hidden = true;
+        listView.hidden = false;
+        listBody.scrollTop = 0;
+      }
+
+      function pickItems(payload) {
+        if (!payload) { return null; }
+        var list = payload.items || payload.list || payload.notices;
+        return Object.prototype.toString.call(list) === '[object Array]' ? list : null;
+      }
+
+      function applyNotice(payload) {
+        if (!payload) { return; }
+        var list = pickItems(payload);
+        if (list) {
+          items = list;
+          renderList();
+        }
+        if (typeof payload.unread === 'number') {
+          unreadCount = payload.unread;
+        } else if (list) {
+          unreadCount = 0;
+          list.forEach(function (item, index) {
+            if (isUnread(item, index)) { unreadCount += 1; }
+          });
+        }
+      }
+
+      noticeList.addEventListener('click', function (e) {
+        var button = e.target.closest ? e.target.closest('.notice') : null;
+        if (!button) { return; }
+        var index = Number(button.getAttribute('data-index'));
+        if (!isNaN(index)) { openDetail(index); }
+      });
+
+      document.getElementById('backBtn').addEventListener('click', backToList);
+
+      document.getElementById('readAll').addEventListener('click', function () {
+        if (!items.length) {
+          toast('暂无公告');
+          return;
+        }
+        var hasUnread = false;
+        items.forEach(function (item, index) {
+          if (isUnread(item, index)) {
+            hasUnread = true;
+            readIds[itemKey(item, index)] = true;
+          }
+        });
+        if (!hasUnread && unreadCount === 0) {
+          toast('暂无未读公告');
+          return;
+        }
+        unreadCount = 0;
+        renderList();
+        toast('已全部标为已读');
+      });
+
+      if (window.Emm2Native && typeof window.Emm2Native.on === 'function') {
+        window.Emm2Native.on('noticeUpdated', applyNotice);
+      }
+
+      renderList();
     })();
   </script>
 </body>

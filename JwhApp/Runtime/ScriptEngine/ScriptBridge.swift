@@ -1,5 +1,6 @@
 import Foundation
 import Photos
+import UIKit
 
 /// `ctx.params` 快照（方案 §7.4）：任务参数只读快照，脚本不得改写。
 struct ScriptParams {
@@ -203,6 +204,8 @@ final class ScriptBridge {
     private var stepCount = 0
     private var wdaCallCount = 0
     private var logRing: [String] = []
+    /// 最近一次 `ctx.app.launch/activate` 的目标 App；`openUrl` 用它校验链接确实拉起了该 App。
+    private var lastAppBundleId: String?
     private let lock = NSLock()
     private var canceled = false
 
@@ -315,17 +318,30 @@ final class ScriptBridge {
             guard !bundleId.isEmpty else {
                 return ScriptBridge.failure(code: "APP_LAUNCH_FAILED", message: "bundleId 为空")
             }
-            return runWdaSync { completion in
+            switch wdaResultSync({ completion in
                 if method == "launch" {
                     self.wda.launch(bundleId: bundleId, completion: completion)
                 } else {
                     self.wda.activate(bundleId: bundleId, completion: completion)
                 }
+            }) {
+            case .success:
+                // 记住目标 App，供 `openUrl` 校验「链接确实拉起了这个 App」（见 openURLSync）。
+                lastAppBundleId = bundleId
+                return ScriptBridge.success(.null)
+            case .failure(let error):
+                return ScriptBridge.failure(code: WdaClient.failureCode(for: error), message: WdaClient.describe(error))
             }
 
         case "app.openUrl":
-            // 占位：WDA 没有「按 URL 打开」的稳定接口，需在真机上用 deep link 方案验证（方案 §7.6）。
-            return ScriptBridge.failure(code: "APP_LAUNCH_FAILED", message: "openUrl 尚未实现（占位）")
+            let rawURL = arguments["url"]?.stringValue ?? ""
+            guard let url = ScriptBridge.openableURL(rawURL) else {
+                return ScriptBridge.failure(
+                    code: "APP_LAUNCH_FAILED",
+                    message: "只允许 https 链接（方案 §7.4），收到：\(rawURL)"
+                )
+            }
+            return openURLSync(url)
 
         // MARK: ui
         case "ui.isReady":
@@ -543,7 +559,7 @@ final class ScriptBridge {
         }
     }
 
-    private func runWdaSync(_ operation: (@escaping (Result<Void, WdaClient.WdaError>) -> Void) -> Void) -> String {
+    private func wdaResultSync(_ operation: (@escaping (Result<Void, WdaClient.WdaError>) -> Void) -> Void) -> Result<Void, WdaClient.WdaError> {
         noteWdaCall()
         let semaphore = DispatchSemaphore(value: 0)
         var outcome: Result<Void, WdaClient.WdaError> = .failure(.timeout)
@@ -552,14 +568,138 @@ final class ScriptBridge {
             semaphore.signal()
         }
         if semaphore.wait(timeout: .now() + AppConfig.wdaRequestTimeout) == .timedOut {
-            return ScriptBridge.failure(code: "WDA_TIMEOUT", message: "WDA 操作超时")
+            return .failure(.timeout)
         }
-        switch outcome {
+        return outcome
+    }
+
+    private func runWdaSync(_ operation: (@escaping (Result<Void, WdaClient.WdaError>) -> Void) -> Void) -> String {
+        switch wdaResultSync(operation) {
         case .success:
             return ScriptBridge.success(.null)
         case .failure(let error):
             return ScriptBridge.failure(code: WdaClient.failureCode(for: error), message: WdaClient.describe(error))
         }
+    }
+
+    /// `ctx.app.openUrl` 的真实实现。
+    ///
+    /// 方案 §7.6 已说明 WDA 没有「按 URL 打开」的稳定接口，因此这里走系统能力：
+    /// 1. iOS 只允许**前台 App** 调起其它 App，脚本在后台执行时先用 WDA `activate` 把自己切到前台；
+    /// 2. 在主线程调用 `UIApplication.open`，由系统按链接选择目标 App（https 通用链接会拉起登记该域名的 App）；
+    /// 3. 用 WDA `/wda/activeAppInfo` 校验前台已切到 `ctx.app.launch/activate` 指定的目标 App
+    ///    （脚本没有先 launch 时退化为「前台不再是本 App」），避免「系统收下了链接但页面没动」被静默当成成功。
+    ///
+    /// 任何一步失败都返回明确失败码（`APP_LAUNCH_FAILED` 或 WDA 环境码），不返回假成功。
+    private func openURLSync(_ url: URL) -> String {
+        if !ScriptBridge.isApplicationActive() {
+            guard let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty else {
+                return ScriptBridge.failure(code: "APP_LAUNCH_FAILED", message: "取不到本 App BundleId，无法切到前台打开链接")
+            }
+            switch wdaResultSync({ completion in
+                self.wda.activate(bundleId: bundleId, completion: completion)
+            }) {
+            case .failure(let error):
+                return ScriptBridge.failure(code: WdaClient.failureCode(for: error), message: WdaClient.describe(error))
+            case .success:
+                break
+            }
+            guard waitUntilApplicationActive(timeout: 5) else {
+                return ScriptBridge.failure(
+                    code: "APP_LAUNCH_FAILED",
+                    message: "openUrl 需要本 App 在前台，5 秒内未能切回前台"
+                )
+            }
+        }
+
+        let semaphore = DispatchSemaphore(value: 0)
+        let openLock = NSLock()
+        var opened = false
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { success in
+                openLock.lock()
+                opened = success
+                openLock.unlock()
+                semaphore.signal()
+            }
+        }
+
+        if semaphore.wait(timeout: .now() + 10) == .timedOut {
+            return ScriptBridge.failure(code: "APP_LAUNCH_FAILED", message: "打开链接超时（10 秒无系统回调）：\(url.absoluteString)")
+        }
+        openLock.lock()
+        let success = opened
+        openLock.unlock()
+        guard success else {
+            return ScriptBridge.failure(
+                code: "APP_LAUNCH_FAILED",
+                message: "系统没有 App 能处理该链接（目标 App 未安装或链接不受支持）：\(url.absoluteString)"
+            )
+        }
+
+        // 前台校验：端点不可用时只记录日志；拿到了前台 bundleId 就要求它确实是本脚本的目标 App。
+        let observed = waitForFrontmostAppChange(timeout: 8)
+        guard observed.available else {
+            logger.warn("WDA /wda/activeAppInfo 不可用，跳过 openUrl 前台校验：\(url.absoluteString)", tag: "Script")
+            return ScriptBridge.success(.null)
+        }
+        guard let frontBundleId = observed.bundleId,
+              !frontBundleId.isEmpty,
+              frontBundleId != (Bundle.main.bundleIdentifier ?? "") else {
+            return ScriptBridge.failure(
+                code: "APP_LAUNCH_FAILED",
+                message: "链接已交给系统，但前台 App 未切换：\(url.absoluteString)"
+            )
+        }
+        if let expected = lastAppBundleId, !expected.isEmpty, frontBundleId != expected {
+            return ScriptBridge.failure(
+                code: "APP_LAUNCH_FAILED",
+                message: "链接已打开，但前台是 \(frontBundleId)，不是目标 App \(expected)：\(url.absoluteString)"
+            )
+        }
+        logger.info("openUrl 已拉起目标 App（\(frontBundleId)）：\(url.absoluteString)", tag: "Script")
+        return ScriptBridge.success(.null)
+    }
+
+    /// 轮询 `/wda/activeAppInfo`，直到前台不再是本 App。
+    /// `available = false` 表示端点不可用（无法判定）；否则 `bundleId` 是观察到的前台 App。
+    private func waitForFrontmostAppChange(timeout: TimeInterval) -> (available: Bool, bundleId: String?) {
+        let ownBundleId = Bundle.main.bundleIdentifier ?? ""
+        let deadline = Date().addingTimeInterval(timeout)
+        var observedBundleId: String?
+        repeat {
+            if isCanceled { return (true, observedBundleId) }
+            noteWdaCall()
+            switch wda.requestSync(path: "/wda/activeAppInfo", method: "GET", body: nil, timeout: 5) {
+            case .failure:
+                return (false, nil)
+            case .success(let value):
+                let bundleId = value["value"]?["bundleId"]?.stringValue ?? ""
+                if !bundleId.isEmpty {
+                    observedBundleId = bundleId
+                    if bundleId != ownBundleId { return (true, bundleId) }
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        } while Date() < deadline
+        return (true, observedBundleId)
+    }
+
+    private func waitUntilApplicationActive(timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if isCanceled { return false }
+            if ScriptBridge.isApplicationActive() { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return ScriptBridge.isApplicationActive()
+    }
+
+    private static func isApplicationActive() -> Bool {
+        if Thread.isMainThread {
+            return UIApplication.shared.applicationState == .active
+        }
+        return DispatchQueue.main.sync { UIApplication.shared.applicationState == .active }
     }
 
     private static func swipeGeometry(direction: String, options: JSONValue?) -> (from: (x: Double, y: Double), to: (x: Double, y: Double), durationMs: Int) {
@@ -595,6 +735,14 @@ final class ScriptBridge {
         lock.lock()
         wdaCallCount += 1
         lock.unlock()
+    }
+
+    /// `ctx.app.openUrl(url)` 的入参校验：只接受 https，避免脚本用任意 scheme 探测本机 App（方案 §7.4）。
+    static func openableURL(_ value: String) -> URL? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed) else { return nil }
+        guard url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
+        return url
     }
 
     /// 作品链接只接受 http(s)（`workUrl` 会被服务端直接落库并展示）。

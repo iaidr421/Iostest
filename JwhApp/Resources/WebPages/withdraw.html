@@ -3,62 +3,259 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F1F4F3">
   <title>提现</title>
   <link rel="stylesheet" href="app.css">
 </head>
-<body>
-  <h1>提现</h1>
-
-  <div class="card">
-    <div class="row"><span class="label">可用余额</span><span class="value" id="balance">-</span></div>
-    <div class="row"><span class="label">最近消耗</span><span class="value" id="consumed">-</span></div>
-    <div class="row"><span class="label">刷新时间</span><span class="value" id="refreshedAt">-</span></div>
-    <p class="muted">余额直接取自服务端返回时刻，不在本地缓存额度。</p>
+<body class="page">
+  <div class="nav">
+    <div class="nav-side"></div>
+    <h2>提现申请</h2>
+    <div class="nav-side right">
+      <button class="icon-btn" id="recordBtn" aria-label="提现记录">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 6.5h14v13H5z"></path>
+          <path d="M8.5 3.5v3M15.5 3.5v3"></path>
+          <path d="M8.5 12.5h7M8.5 16h4"></path>
+        </svg>
+      </button>
+    </div>
   </div>
 
-  <div class="card">
-    <h2 style="margin-top:0">支付宝收款账号</h2>
-    <div class="row"><span class="label">当前账号</span><span class="value" id="alipay">未绑定</span></div>
-    <div class="row" style="display:block;margin-top:12px">
-      <div class="label" style="margin-bottom:6px">修改收款账号（未绑定则先输入）</div>
-      <input id="alipayInput" type="text" placeholder="支付宝账号 / 手机号">
+  <div class="body">
+    <div class="card wd-amount-card stagger">
+      <div class="wd-cap">可提现金额</div>
+      <div class="wd-avail">
+        <span class="cur">¥</span>
+        <span class="big num unknown" id="available">—</span>
+      </div>
+      <div class="balance-meta" id="balanceMeta" style="margin-top:8px">余额接口未接通，金额以服务端返回为准</div>
     </div>
-    <div class="row" style="display:block;margin-top:12px">
-      <div class="label" style="margin-bottom:6px">真实姓名</div>
-      <input id="realName" type="text" placeholder="收款人真实姓名">
+
+    <form class="card wd-form stagger" id="withdrawForm">
+      <label class="field">
+        <span>提现方式</span>
+        <div class="segmented single">
+          <button type="button" class="on">支付宝</button>
+        </div>
+      </label>
+
+      <div class="acct" id="acctRow" style="margin-bottom:16px">
+        <span class="a-ico">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <rect x="3" y="6.5" width="18" height="12" rx="3"></rect>
+            <path d="M3 10.5h18"></path>
+          </svg>
+        </span>
+        <span class="a-main">
+          <span class="t" id="acctName">未绑定支付宝</span>
+          <span class="s" id="acctNo">请先填写收款账号</span>
+        </span>
+        <button type="button" class="a-edit" id="acctEdit">更换</button>
+      </div>
+
+      <div class="acct-bind" id="acctBind">
+        <div class="acct-input">
+          <input type="text" id="acctInput" placeholder="请输入支付宝账号" spellcheck="false" autocomplete="off">
+          <button type="button" id="acctSave">完成</button>
+        </div>
+        <p class="acct-hint">账号接口尚未接通，本页修改仅在当前页面有效</p>
+      </div>
+
+      <label class="field">
+        <span>提现金额</span>
+        <div class="amount-input">
+          <span class="cur">¥</span>
+          <input type="text" inputmode="decimal" id="amountInput" placeholder="0.00" aria-label="提现金额">
+          <button type="button" class="all" id="allAmount">全部</button>
+        </div>
+      </label>
+      <p class="wd-fee">手续费 ¥ 0.00 · 最低提现 ¥ 10.00 · 预计 T+1 工作日到账</p>
+
+      <button class="btn btn-accent wd-submit" type="submit" id="submitWithdraw">提交提现申请</button>
+    </form>
+
+    <div class="wd-tips stagger">
+      <h4>提现说明</h4>
+      <ul>
+        <li>提现申请提交后不可撤销，请确认收款账户无误。</li>
+        <li>单笔最高 ¥ 50,000.00，超出请分笔申请。</li>
+        <li>如遇账户异常，客服可能要求补充身份核验信息。</li>
+      </ul>
     </div>
-    <div class="row" style="display:block;margin-top:12px">
-      <div class="label" style="margin-bottom:6px">提现金额</div>
-      <input id="amount" type="tel" placeholder="请输入提现金额">
-    </div>
-    <div class="error" id="error"></div>
-    <button id="submit" style="margin-top:6px">提交提现</button>
   </div>
 
-  <div class="card">
-    <h2 style="margin-top:0">提现记录</h2>
-    <p class="muted" id="records">暂无记录（提现接口未接通，占位）</p>
+  <div class="mask" id="mask"></div>
+
+  <div class="sheet" id="recordSheet">
+    <div class="grab"></div>
+    <h3>提现记录</h3>
+    <p class="sub" id="recordSub">暂无记录</p>
+    <p class="empty-line">提现记录接口尚未接通</p>
+    <div class="sheet-actions">
+      <button class="btn btn-dark" data-close-sheet>关闭</button>
+    </div>
   </div>
 
-  <p class="muted">
-    仅支持支付宝一种方式。提交时客户端生成 requestId 保证幂等；
-    超出单笔上限或单日次数限制时服务端返回 WITHDRAWAL_LIMIT_EXCEEDED。
-  </p>
+  <div class="sheet" id="successSheet">
+    <div class="grab"></div>
+    <div class="success-ico">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="m5 12.5 4.5 4.5L19 7.5"></path>
+      </svg>
+    </div>
+    <h3>申请已提交</h3>
+    <p class="sub">预计 T+1 个工作日内到账，可在提现记录中查看进度。</p>
+    <div class="wd-order"><span>申请单号</span><span class="num" id="orderNo">-</span></div>
+    <div class="wd-order"><span>提现金额</span><span class="num" id="orderAmount">-</span></div>
+    <div class="sheet-actions">
+      <button class="btn btn-primary" data-close-sheet>完成</button>
+      <button class="btn btn-dark" data-close-sheet>再提一笔</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
     (function () {
-      var errorEl = document.getElementById('error');
+      var mask = document.getElementById('mask');
+      var recordSheet = document.getElementById('recordSheet');
+      var successSheet = document.getElementById('successSheet');
+      var toastEl = document.getElementById('toast');
+      var acctRow = document.getElementById('acctRow');
+      var acctBind = document.getElementById('acctBind');
+      var acctInput = document.getElementById('acctInput');
+      var acctName = document.getElementById('acctName');
+      var acctNo = document.getElementById('acctNo');
+      var amountInput = document.getElementById('amountInput');
+      var balanceMeta = document.getElementById('balanceMeta');
+      var orderNo = document.getElementById('orderNo');
+      var orderAmount = document.getElementById('orderAmount');
 
-      document.getElementById('submit').addEventListener('click', function () {
-        errorEl.textContent = '提现接口尚未接通（占位）：需服务端 /api/v1/withdrawals 与 webToken 换取接口就绪。';
+      var toastTimer = null;
+      /* 余额与收款账号均由页面接口下发；桥接目前只推「该刷新了」，因此保持未知态。 */
+      var availableAmount = null;
+      var boundAccount = '';
+
+      function toast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 1800);
+      }
+
+      function openSheet(sheet) {
+        mask.classList.add('show');
+        sheet.classList.add('show');
+      }
+
+      function closeSheets() {
+        mask.classList.remove('show');
+        var sheets = document.querySelectorAll('.sheet');
+        for (var i = 0; i < sheets.length; i++) { sheets[i].classList.remove('show'); }
+      }
+
+      function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+      function refreshTimeText() {
+        var now = new Date();
+        balanceMeta.textContent = '余额接口未接通 · 刷新 ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+      }
+
+      function maskAccount(value) {
+        var text = String(value || '');
+        if (text.length > 5) { return text.slice(0, 3) + '***' + text.slice(-2); }
+        return text;
+      }
+
+      function parseAmount() {
+        var raw = String(amountInput.value || '').replace(/,/g, '');
+        var value = parseFloat(raw);
+        return isNaN(value) ? 0 : value;
+      }
+
+      function formatAmount(value) {
+        return value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+      }
+
+      /* 提现接口接通后由提交结果调用：showSuccess(orderNo, 金额)。 */
+      function showSuccess(no, amount) {
+        orderNo.textContent = no || '-';
+        orderAmount.textContent = '¥ ' + formatAmount(amount);
+        openSheet(successSheet);
+      }
+
+      document.getElementById('recordBtn').addEventListener('click', function () {
+        openSheet(recordSheet);
       });
 
-      document.getElementById('refreshedAt').textContent = new Date().toLocaleTimeString();
+      mask.addEventListener('click', closeSheets);
 
-      if (window.Emm2Native) {
-        window.Emm2Native.invoke('openWithdrawal', {}).catch(function () {});
+      var closeButtons = document.querySelectorAll('[data-close-sheet]');
+      for (var i = 0; i < closeButtons.length; i++) {
+        closeButtons[i].addEventListener('click', closeSheets);
+      }
+
+      document.getElementById('acctEdit').addEventListener('click', function () {
+        acctRow.hidden = true;
+        acctBind.classList.add('show');
+        acctInput.value = '';
+        setTimeout(function () { acctInput.focus(); }, 60);
+      });
+
+      document.getElementById('acctSave').addEventListener('click', function () {
+        var value = acctInput.value.trim();
+        if (!value) {
+          toast('请输入支付宝账号');
+          return;
+        }
+        boundAccount = value;
+        acctName.textContent = value + '（支付宝）';
+        acctNo.textContent = maskAccount(value);
+        acctBind.classList.remove('show');
+        acctRow.hidden = false;
+        toast('收款账号已更新（仅本页）');
+      });
+
+      document.getElementById('allAmount').addEventListener('click', function () {
+        if (availableAmount === null) {
+          toast('余额接口未接通，无法自动填入');
+          return;
+        }
+        amountInput.value = formatAmount(availableAmount);
+      });
+
+      amountInput.addEventListener('input', function () {
+        this.value = this.value.replace(/[^\d.]/g, '');
+      });
+
+      document.getElementById('withdrawForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        var amount = parseAmount();
+        if (!boundAccount) {
+          toast('请先填写收款账号');
+          return;
+        }
+        if (amount <= 0) {
+          toast('请输入有效的提现金额');
+          return;
+        }
+        if (amount < 10) {
+          toast('单笔最低提现 ¥ 10.00');
+          return;
+        }
+        if (availableAmount !== null && amount > availableAmount) {
+          toast('提现金额不能超过可提现金额');
+          return;
+        }
+        toast('提现接口尚未接通，申请未提交');
+      });
+
+      refreshTimeText();
+
+      if (window.Emm2Native && typeof window.Emm2Native.on === 'function') {
         window.Emm2Native.on('balanceUpdated', function () {
-          document.getElementById('refreshedAt').textContent = new Date().toLocaleTimeString();
+          refreshTimeText();
         });
       }
     })();

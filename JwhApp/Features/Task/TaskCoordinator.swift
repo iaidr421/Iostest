@@ -88,6 +88,10 @@ final class TaskCoordinator {
     private var recentUnits: [RecentUnit] = []
     /// 服务端未实现 `TASK_PULL` 时置 false，避免空转重试。
     private var pullSupported = true
+    /// 「已开始且空闲」时的兜底轮询定时器（固定间隔主动 `TASK_PULL`）。
+    private var idlePollTimer: DispatchSourceTimer?
+    /// 是否有 `TASK_PULL` 在途：避免兜底轮询与「结果后拉取」重叠成两次拉取。
+    private var isPulling = false
 
     private(set) var isRunning = false
     private(set) var currentTaskId: Int64?
@@ -164,6 +168,7 @@ final class TaskCoordinator {
             self.logger.info("开始任务：TASK_PULL + 清空 Device.TaskPaused", tag: "Task")
             completion(.success(()))
             self.pullUnit()
+            self.startIdlePoll()
         }
     }
 
@@ -171,6 +176,7 @@ final class TaskCoordinator {
         let hadUnit = execution != nil
         isRunning = false
         state.taskRunning = false
+        stopIdlePoll()
 
         if let exec = execution {
             // 本端停止：服务端按 USER_STOPPED 取消执行中单元，本端不再回报 TASK_RESULT。
@@ -221,6 +227,9 @@ final class TaskCoordinator {
         }
         if isRunning && execution == nil {
             schedulePull(after: 1)
+        }
+        if isRunning {
+            startIdlePoll()
         }
     }
 
@@ -292,10 +301,12 @@ final class TaskCoordinator {
     // MARK: - 拉取与校验
 
     private func pullUnit() {
-        guard isRunning, execution == nil, pendingAccept == nil, pullSupported else { return }
+        guard isRunning, execution == nil, pendingAccept == nil, pullSupported, !isPulling else { return }
+        isPulling = true
 
         socket.request("TASK_PULL", body: .object([:]), timeout: 15) { [weak self] response in
             guard let self = self else { return }
+            self.isPulling = false
             guard let response = response else {
                 self.logger.warn("TASK_PULL 无应答，稍后重试", tag: "Task")
                 self.schedulePull(after: AppConfig.pullRetryDelay * 2)
@@ -305,10 +316,15 @@ final class TaskCoordinator {
             switch response.type {
             case "TASK_ASSIGN":
                 self.handleTaskAssignBody(response.body, fromPull: true)
+            case "ACK":
+                // 服务端无任务时回 `ACK{hasTask=false}`：不即刻重试，交给兜底轮询按固定间隔拉。
+                let reason = response.body["reason"]?.stringValue ?? "-"
+                self.logger.debug("TASK_PULL 无任务（\(reason)），等待兜底轮询", tag: "Task")
             case "ERROR":
                 let code = response.body["code"]?.stringValue ?? ""
                 if code == "UNSUPPORTED_COMMAND" {
                     self.pullSupported = false
+                    self.stopIdlePoll()
                     self.logger.warn("服务端未实现 TASK_PULL，改为等待推送", tag: "Task")
                     self.publishState("已开始，等待任务推送（服务端未实现 TASK_PULL）")
                 } else if code == "BUSY" || code == "RATE_LIMITED" || code == "INTERNAL_ERROR" {
@@ -437,6 +453,8 @@ final class TaskCoordinator {
     // MARK: - 执行
 
     private func beginExecution(unit: TaskUnit, script: String) {
+        // 拿到单元：停掉空闲兜底轮询，执行结束后由 afterUnitFinished 重新拉起。
+        stopIdlePoll()
         currentTaskId = unit.taskId
         currentAttemptId = unit.attemptId
 
@@ -605,7 +623,7 @@ final class TaskCoordinator {
                 var mergedMetrics = metrics
                 mergedMetrics.evidenceIssues = issues
                 if evidence.isEmpty {
-                    self.logger.warn("失败证据为空，服务端将按 EVIDENCE_MISSING 记录（不改变业务失败码）", tag: "Task")
+                    self.logger.warn("失败证据为空，仍按业务失败码上报（服务端不因缺证据判失败）", tag: "Task")
                 }
                 if !retryItems.isEmpty {
                     self.logger.warn(
@@ -681,6 +699,9 @@ final class TaskCoordinator {
         state.taskRunning = isRunning
         publishState(isRunning ? "待命中，等待下一个单元" : "已停止")
         emitTaskState()
+        if isRunning {
+            startIdlePoll()
+        }
         if pull {
             schedulePull(after: AppConfig.pullRetryDelay)
         }
@@ -694,19 +715,54 @@ final class TaskCoordinator {
         }
     }
 
+    /// 已开始且空闲时的兜底轮询：固定间隔主动 `TASK_PULL`。
+    ///
+    /// 仅作推送的补充——开始任务、结果回传后、重连各拉一次仍然保留；
+    /// 无任务空回执、拉取无应答或被拒后由本定时器按 `AppConfig.idlePullInterval` 续拉，
+    /// 拿到单元（`beginExecution`）或停止任务（`stopTask`）时停表。`isPulling` + `pullUnit` 的前置
+    /// 条件保证与服务端推送、结果后拉取重叠时不会并发发两次 `TASK_PULL`。
+    private func startIdlePoll() {
+        guard idlePollTimer == nil, isRunning, pullSupported else { return }
+
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(
+            deadline: .now() + AppConfig.idlePullInterval,
+            repeating: AppConfig.idlePullInterval
+        )
+        timer.setEventHandler { [weak self] in
+            guard let self = self else { return }
+            guard self.isRunning, self.pullSupported else {
+                self.stopIdlePoll()
+                return
+            }
+            self.pullUnit()
+        }
+        idlePollTimer = timer
+        timer.resume()
+        logger.debug("空闲兜底轮询已启动（\(Int(AppConfig.idlePullInterval))s）", tag: "Task")
+    }
+
+    private func stopIdlePoll() {
+        guard let timer = idlePollTimer else { return }
+        idlePollTimer = nil
+        timer.cancel()
+        logger.debug("空闲兜底轮询已停止", tag: "Task")
+    }
+
     // MARK: - 拒接与脚本
 
     private func reject(unit: TaskUnit, code: String, message: String) {
         reject(taskId: unit.taskId, attemptId: unit.attemptId, code: code, message: message)
     }
 
+    /// `TASK_REJECT`：字段按服务端 `TaskRejectRequest` 口径（`failCode` / `failReason`）。
     private func reject(taskId: Int64, attemptId: Int64, code: String, message: String) {
-        logger.warn("回 TASK_REJECT taskId=\(taskId) attemptId=\(attemptId) reason=\(code)：\(message)", tag: "Task")
+        logger.warn("回 TASK_REJECT taskId=\(taskId) attemptId=\(attemptId) failCode=\(code)：\(message)", tag: "Task")
         socket.send("TASK_REJECT", body: .object([
             "taskId": .int(taskId),
             "attemptId": .int(attemptId),
-            "reason": .string(code),
-            "message": .string(message)
+            "failCode": .string(code),
+            "failReason": .string(message)
         ]))
         publishState("拒接任务：\(code)")
     }

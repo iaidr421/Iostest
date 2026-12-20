@@ -66,6 +66,9 @@ enum AppConfig {
     /// 单元结束、上报结果之后再次 `TASK_PULL` 的延迟。
     static let pullRetryDelay: TimeInterval = 3
 
+    /// 「已开始且空闲」时的兜底轮询间隔：固定间隔主动 `TASK_PULL`，拿到单元或停止任务后停表。
+    static let idlePullInterval: TimeInterval = 5
+
     /// 失败证据里的日志范围：本次执行前 N 分钟（方案 §7.5 第 7 步）。
     static let evidenceLogWindowMinutes = 10
 
