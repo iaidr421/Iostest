@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>公告</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <h1>通知公告 <span class="badge" id="unread" hidden>0</span></h1>
+
+  <div class="card">
+    <div class="row"><span class="value">客户端更新说明</span><span class="label">置顶</span></div>
+    <p class="muted">
+      当前为客户端工程骨架，公告正文由服务端 <code>/api/v1/notices</code> 提供，
+      接通知接口后此处展示列表、详情与已读标记。
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="value">维护窗口</span><span class="label">占位</span></div>
+    <p class="muted">维护模式下客户端停止接单（DEVICE_MAINT），恢复后自动接单。</p>
+  </div>
+
+  <p class="muted">未读角标随心跳 HEARTBEAT_ACK.hasPending 由原生推送刷新（事件 noticeUpdated）。</p>
+
+  <script>
+    (function () {
+      var unreadEl = document.getElementById('unread');
+
+      function applyUnread(unread) {
+        var count = (unread && unread.unread) || 0;
+        if (count > 0) {
+          unreadEl.hidden = false;
+          unreadEl.textContent = String(count);
+        } else {
+          unreadEl.hidden = true;
+        }
+      }
+
+      if (window.Emm2Native) {
+        window.Emm2Native.on('noticeUpdated', applyUnread);
+      }
+    })();
+  </script>
+</body>
+</html>

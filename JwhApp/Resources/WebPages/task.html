@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>任务</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <h1>任务 <span class="badge" id="state">空闲</span></h1>
+
+  <div class="card">
+    <div class="row"><span class="label">当前用户</span><span class="value" id="userName">-</span></div>
+    <div class="row"><span class="label">设备编号</span><span class="value" id="deviceNo">-</span></div>
+    <div class="row"><span class="label">连接状态</span><span class="value" id="connection">-</span></div>
+    <div class="row"><span class="label">WDA</span><span class="value" id="wda">-</span></div>
+    <div class="row"><span class="label">今日已执行</span><span class="value" id="runs">0</span></div>
+  </div>
+
+  <div class="card">
+    <button id="startBtn">开始任务</button>
+    <button id="stopBtn" class="danger" style="margin-top:10px" disabled>停止任务</button>
+    <div id="confirmBox" hidden style="margin-top:12px">
+      <p class="muted">确认停止任务？停止后该设备不再领取新任务，直到再次开始。</p>
+      <div class="row">
+        <button id="confirmStop" class="danger" style="margin-right:8px">确认停止</button>
+        <button id="cancelStop" class="secondary">取消</button>
+      </div>
+    </div>
+    <p class="muted" id="summary">空闲</p>
+  </div>
+
+  <p class="muted">
+    开始任务后由原生领取执行单元并在前台创建画中画浮窗；
+    浮窗只显示状态与计时，停止任务只能在 App 内操作。
+  </p>
+
+  <script>
+    (function () {
+      var stateEl = document.getElementById('state');
+      var summaryEl = document.getElementById('summary');
+      var startBtn = document.getElementById('startBtn');
+      var stopBtn = document.getElementById('stopBtn');
+      var confirmBox = document.getElementById('confirmBox');
+      var confirmStop = document.getElementById('confirmStop');
+      var cancelStop = document.getElementById('cancelStop');
+      var runsEl = document.getElementById('runs');
+
+      function applySession(session) {
+        if (!session) { return; }
+        document.getElementById('userName').textContent = session.userName || '-';
+        document.getElementById('deviceNo').textContent = session.deviceNo || '-';
+        document.getElementById('connection').textContent = session.connection || '-';
+      }
+
+      function applyTask(payload) {
+        if (!payload) { return; }
+        var running = !!payload.running;
+        stateEl.textContent = running ? '进行中' : '空闲';
+        startBtn.disabled = running;
+        stopBtn.disabled = !running;
+        if (payload.summary) { summaryEl.textContent = payload.summary; }
+        if (typeof payload.completedRunsToday === 'number') {
+          runsEl.textContent = payload.completedRunsToday;
+        }
+      }
+
+      function refreshDevice() {
+        window.Emm2Native.invoke('getDeviceStatus', {}).then(function (status) {
+          document.getElementById('wda').textContent = status.wdaReady ? '就绪' : ('未就绪 ' + (status.wdaDetail || ''));
+          document.getElementById('connection').textContent = status.connection || '-';
+          stateEl.textContent = status.taskRunning ? '进行中' : '空闲';
+        }).catch(function () {});
+      }
+
+      startBtn.addEventListener('click', function () {
+        startBtn.disabled = true;
+        window.Emm2Native.invoke('startTask', {}).then(function () {
+          applyTask({ running: true, summary: '已开始，等待任务下发' });
+          refreshDevice();
+        }).catch(function (err) {
+          startBtn.disabled = false;
+          summaryEl.textContent = (err && (err.message || err.code)) || '开始失败';
+        });
+      });
+
+      stopBtn.addEventListener('click', function () {
+        // 用页面内确认块代替 window.confirm（WKWebView 未实现 WKUIDelegate 时 confirm 会被静默忽略）。
+        confirmBox.hidden = false;
+        stopBtn.disabled = true;
+      });
+
+      cancelStop.addEventListener('click', function () {
+        confirmBox.hidden = true;
+        stopBtn.disabled = false;
+      });
+
+      confirmStop.addEventListener('click', function () {
+        confirmBox.hidden = true;
+        window.Emm2Native.invoke('stopTask', { reason: 'USER_STOPPED' }).then(function () {
+          applyTask({ running: false, summary: '已停止' });
+          stopBtn.disabled = true;
+          startBtn.disabled = false;
+        }).catch(function (err) {
+          summaryEl.textContent = (err && (err.message || err.code)) || '停止失败';
+          stopBtn.disabled = false;
+        });
+      });
+
+      if (window.Emm2Native) {
+        window.Emm2Native.on('sessionChanged', applySession);
+        window.Emm2Native.on('taskStateChanged', applyTask);
+        window.Emm2Native.invoke('getSession', {}).then(applySession).catch(function () {});
+        refreshDevice();
+      }
+    })();
+  </script>
+</body>
+</html>

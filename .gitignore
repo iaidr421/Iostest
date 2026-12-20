@@ -1,0 +1,48 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+*.xcuserdatad/
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+*.xcscmblueprint
+
+# SwiftPM
+.build/
+.swiftpm/
+Package.resolved
+
+# macOS
+.DS_Store
+
+# 本地个人配置（含签名 Team、模拟器选择等，不入库）
+*.xcconfig.local
+Local.xcconfig
+
+# 日志与临时产物
+*.log
+.data/
+*.tmp
+
+# 依赖目录
+node_modules/
+Pods/
+Carthage/
+
+# 密钥与证书（任何情况下都不入库）
+*.p12
+*.pfx
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.keystore
+.env
+.env.*
+*.pem
+secrets.*

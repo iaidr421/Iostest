@@ -1,0 +1,136 @@
+# 九尾狐 iOS 客户端（工程骨架）
+
+对应方案：[08-iOS客户端与安装部署.md](../docs/方案/08-iOS客户端与安装部署.md)、[07-脚本框架.md](../docs/方案/07-脚本框架.md)。
+
+**当前状态：工程骨架，未在真机与模拟器上验证过。**
+代码在 Windows 机器上编写，本机没有 Xcode / Swift 工具链，因此**没有产生任何编译或运行证据**。
+所有「能编译」的结论都需要在 macOS 上按 [docs/mac-verification-checklist.md](docs/mac-verification-checklist.md) 复核。
+
+## 目录结构
+
+```
+client/
+├── JwhApp.xcodeproj/                 # Xcode 工程（手写 pbxproj，见下方「坑」）
+│   └── xcshareddata/xcschemes/       # 共享 Scheme：JwhApp
+├── JwhApp/
+│   ├── App/                          # 入口、全局状态、环境装配
+│   ├── Core/
+│   │   ├── Network/                  # SocketClient（wss/ws、HELLO、心跳、seq、重连）
+│   │   ├── Security/                 # KeychainStore、SecureStore、DeviceSnapshot
+│   │   └── Logging/                  # ClientLogger（按天滚动 / 保留 3 天 / 03:00 清理）
+│   ├── Features/
+│   │   ├── Auth/                     # DEVICE_LOGIN（独立连接）+ 第三方校验占位
+│   │   ├── Task/                     # 开始/停止任务、下行指令应答（执行链路占位）
+│   │   ├── WebView/                  # WebViewShell、NativeBridge（白名单 7 个方法）
+│   │   └── PiP/                      # 画中画「任务进行中」浮窗
+│   ├── Runtime/
+│   │   ├── Wda/                      # 127.0.0.1:8100 会话封装（只调用，不启动 WDA）
+│   │   ├── ScriptEngine/             # JavaScriptCore + ctx 能力对象
+│   │   └── KeepAlive.swift           # 静音音频保活
+│   └── Resources/                    # Info.plist、内置页面 WebPages/
+├── Sources/Emm2Core/                 # 平台无关协议层（信封/签名/seq/二进制帧/重连）
+├── Tests/Emm2CoreTests/              # 单测：含方案 §5.4.2.2 签名固定向量
+├── Package.swift                     # 让 Emm2Core 可在 macOS 上 `swift test`
+├── Scripts/
+│   ├── build.sh                      # macOS 上一条命令：xcodebuild + swift test
+│   └── verify-hello-vector.mjs       # Node 复算 HELLO 签名向量（无 Xcode 也能跑）
+└── docs/mac-verification-checklist.md
+```
+
+`Sources/Emm2Core/*.swift` 同时被 Xcode App target 直接编译（同一模块，无 `import`），
+也作为 SwiftPM 包的库被单测引用，因此协议层只有一份实现。
+
+## 环境要求
+
+| 项 | 要求 |
+|---|---|
+| Xcode | 15.0 及以上（工程 `objectVersion = 56`，`compatibilityVersion = Xcode 14.0`） |
+| iOS 部署目标 | 15.0（`IPHONEOS_DEPLOYMENT_TARGET = 15.0`） |
+| Swift | 5 语言模式（`SWIFT_VERSION = 5.0`） |
+| 真机 | iPhone 8 及以上；模拟器可跑 UI，但 PiP/WDA 行为不完整 |
+
+## 打开与编译
+
+```bash
+# 1. 打开工程
+open JwhApp.xcodeproj
+
+# 2. 选一个 iOS 模拟器，Cmd+R 运行
+
+# 3. 命令行编译（模拟器）
+xcodebuild -project JwhApp.xcodeproj -scheme JwhApp \
+  -destination 'generic/platform=iOS Simulator' build
+
+# 4. 协议层单测（跑在 macOS 上）
+swift test
+```
+
+也可以用 `Scripts/build.sh` 一次跑完 3 和 4。
+
+## 连接配置
+
+`JwhApp/App/AppConfig.swift` 里是编译期常量：
+
+- `gatewayURL = ws://127.0.0.1:10443/ws`
+  - 方案 §5.1 写的端点是 `wss://{host}:{port}/device`，而当前服务端（`src/Jwh.Communication/Program.cs`）把 WebSocket 映射在 **`/ws`**、默认监听 `10443`。客户端以服务端实现为准。
+  - 生产环境改成 `wss://{host}:10443/ws`，并保留 TLS 1.2+ 要求。
+- `webBaseURL = nil`：为 nil 时加载 App 内置页面（`Resources/WebPages`），仅用于没有服务端时的自测；
+  服务端页面（10180 端口）就绪后把它设成 `https://{host}:10180`。
+
+`Info.plist` 里 `NSAppTransportSecurity → NSAllowsLocalNetworking = true`，只放开本机明文访问（本机服务端与 WDA）。
+
+## 已实现（可对照方案章节阅读）
+
+| 模块 | 说明 |
+|---|---|
+| 帧编解码 | `Envelope`（v/type/id/ts/seq/ref/body）、ULID 26 位、未知字段忽略、未知指令回 `UNSUPPORTED_COMMAND` |
+| HELLO 签名 | `HelloSigner`：`EMM2-AUTH\|deviceId\|installationId\|protocolVersion\|ts\|nonce\|seq\|sha256(body)`，HMAC key 为 `deviceSecret` Base64 解码后的原始字节 |
+| seq 窗口 | `SequenceWindow`：与服务端 `SequenceWindow.cs` 同款规则（窗口 64、重复与过期丢弃） |
+| 心跳 | 默认 10 秒、可被 `HELLO_OK.heartbeatMs` 覆盖；30 秒无 `HEARTBEAT_ACK` 主动重连 |
+| 重连 | `ReconnectPolicy`：1/2/4/8/16 秒、之后固定 30 秒、±20% 抖动；鉴权失败连续 6 次停止 |
+| 登录 | `DEVICE_LOGIN` 走独立连接，回完即关；随后新连接 `HELLO`（seq 从 1 重新开始） |
+| 密钥与凭据 | Keychain（`kSecAttrAccessibleAfterFirstUnlock`）；账号密码仅在勾选「保存」时写入 |
+| 本地日志 | `Logs/yyyy-MM-dd.log`，保留 3 天，每天 03:00 清理；密钥自动脱敏 |
+| WebView 桥 | `window.Emm2Native.invoke` 白名单 7 个方法，来源校验、参数校验 |
+| 页面事件 | `sessionChanged` / `taskStateChanged` / `noticeUpdated` / `balanceUpdated` |
+| WDA | `WdaClient`：`/status`、`/session`、launch/activate/source/screenshot/tap/swipe/keys/getPasteboard |
+| 脚本引擎 | JavaScriptCore 独立串行队列；`ctx` 全量方法签名按 §7.4 注入，步数上限、取消检查 |
+| 画中画 | `AVPictureInPictureController` + `AVSampleBufferDisplayLayer` 每秒一帧合成帧 |
+| 保活 | 静音音频（`UIBackgroundModes: audio`） |
+
+## 占位（**没有真正实现，按原样不能上线**）
+
+| 位置 | 现状 |
+|---|---|
+| 第三方账号校验 | `StubThirdPartyAuthProvider`：不发网络请求，按登录名派生 `externalSubAccountId` |
+| 任务执行链路 | 收到 `TASK_ASSIGN` 一律回 `TASK_REJECT`；`TaskRunner`、`TASK_ACCEPT` 握手、`TASK_RESULT`、重发队列均未实现 |
+| 素材/证据/脚本包 | 二进制通道（`MEDIA_*`）未接通；`ctx.media.*`、失败截图与控件树上传、`SCRIPT_SYNC` 拉包都是失败占位 |
+| 控件定位 | `ctx.ui.find/exists/waitFor/tap/type/pickFromAlbum` 返回占位失败（未做控件树原生解析） |
+| `ctx.app.openUrl` | 返回 `APP_LAUNCH_FAILED`（WDA 无稳定 URL 打开接口，需真机验证 deep link） |
+| webToken | `sessionJSON` 里固定 `null`，服务端换取接口未提供；页面不得据此做权限判断 |
+| 余额/公告/提现/客服 | 页面只做静态展示与占位提示，未接 `/api/v1/*` |
+| PiP 远端开关 | `client.pip.enabled` 在服务端 `HELLO_OK` 中还没有字段，目前只用本地缓存值 |
+| 日志上报 | 失败日志只落本地文件，`MEDIA_BEGIN(purpose=log)` 上传未实现 |
+| 画中画/保活 | 代码路径完整但**未在真机验证**；模拟器基本不支持 PiP |
+
+## 编译时可能遇到的坑
+
+1. **手写 pbxproj**：工程文件是手写的，本地没有 Xcode 校验过。若 Xcode 打不开或报解析错误，
+   请先确认 `project.pbxproj` 的花括号配对；也可以删掉 `JwhApp.xcodeproj` 用 Xcode 新建一个同名工程，
+   再把 `JwhApp/` 与 `Sources/Emm2Core/` 拖进去（记得 `Resources/WebPages` 用「Create folder references」）。
+2. **Signing**：`DEVELOPMENT_TEAM` 为空。**模拟器编译不需要签名**；真机需要在
+   Signing & Capabilities 里选自己的 Team，并把 Bundle Identifier 改成自己的唯一值（默认 `com.jwh.emm2.client`）。
+3. **Info.plist 路径**：`INFOPLIST_FILE = JwhApp/Resources/Info.plist`，且 `GENERATE_INFOPLIST_FILE = NO`。
+   不要同时勾选「自动生成 Info.plist」，否则会重复。
+4. **WebPages 是文件夹引用**：`WebPages` 在工程里是 folder reference（蓝色文件夹），
+   整体拷贝进 bundle，所以代码里用 `subdirectory: "WebPages"` 取页面。若改成 group（黄色），路径要同步改。
+5. **没有 AppIcon**：工程未包含 `Assets.xcassets`，编译只会警告图标缺失，不影响模拟器运行。
+6. **PiP 在模拟器上大概率不可用**：`AVPictureInPictureController.isPictureInPictureSupported()` 会返回 false，
+   此时浮动窗口降级为 App 内横幅（预期行为，不算 bug）。
+7. **WDA 需要自己启动**：客户端只探测 `127.0.0.1:8100`，不会拉起 WDA（方案 §8.6）。
+
+## 安全约定
+
+- 仓库内**没有任何密钥、证书、口令**；`deviceSecret` 由服务端在登录响应下发，只落 Keychain。
+- 账号密码只在用户勾选「保存用户名密码」时写入 Keychain，不写 `UserDefaults`、不落明文文件。
+- 日志写入前会把已注册的密钥替换为 `***`。

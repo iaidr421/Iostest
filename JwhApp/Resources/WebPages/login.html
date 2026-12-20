@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>登录</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <h1>设备登录</h1>
+
+  <div class="card">
+    <div class="row" style="display:block">
+      <div class="label" style="margin-bottom:6px">用户名 / 手机号</div>
+      <input id="loginName" type="text" autocomplete="username" placeholder="请输入登录账号">
+    </div>
+    <div class="row" style="display:block;margin-top:12px">
+      <div class="label" style="margin-bottom:6px">密码</div>
+      <input id="password" type="password" autocomplete="current-password" placeholder="请输入密码">
+    </div>
+    <label class="checkbox" style="margin-top:12px">
+      <input id="saveCredentials" type="checkbox" checked>
+      保存用户名密码（写入系统 Keychain，不落明文文件）
+    </label>
+    <div class="error" id="error"></div>
+    <button id="submit" style="margin-top:6px">登录</button>
+  </div>
+
+  <p class="muted">
+    登录即完成设备注册/绑定，密钥随登录响应下发并存入系统钥匙串；
+    平台不接触密码，账号校验直连第三方。
+  </p>
+  <p class="muted" id="conn">连接状态：-</p>
+
+  <script>
+    (function () {
+      var errorEl = document.getElementById('error');
+      var connEl = document.getElementById('conn');
+      var submit = document.getElementById('submit');
+
+      function showError(text) { errorEl.textContent = text || ''; }
+
+      function refresh(session) {
+        if (session && session.connection) { connEl.textContent = '连接状态：' + session.connection; }
+      }
+
+      submit.addEventListener('click', function () {
+        var loginName = document.getElementById('loginName').value.trim();
+        var password = document.getElementById('password').value;
+        var saveCredentials = document.getElementById('saveCredentials').checked;
+        showError('');
+
+        if (!loginName || !password) { showError('请输入用户名与密码'); return; }
+
+        submit.disabled = true;
+        window.Emm2Native.invoke('login', {
+          loginName: loginName,
+          password: password,
+          saveCredentials: saveCredentials
+        }).then(function (session) {
+          submit.disabled = false;
+          refresh(session);
+        }).catch(function (err) {
+          submit.disabled = false;
+          showError((err && (err.message || err.code)) || '登录失败');
+        });
+      });
+
+      if (window.Emm2Native) {
+        window.Emm2Native.on('sessionChanged', refresh);
+        window.Emm2Native.invoke('getSession', {}).then(refresh).catch(function () {});
+      }
+    })();
+  </script>
+</body>
+</html>

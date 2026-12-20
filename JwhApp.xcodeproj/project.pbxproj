@@ -1,0 +1,434 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B10000000000000000000001 /* JwhAppMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* JwhAppMain.swift */; };
+		B10000000000000000000002 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* AppConfig.swift */; };
+		B10000000000000000000003 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* AppState.swift */; };
+		B10000000000000000000004 /* AppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* AppEnvironment.swift */; };
+		B10000000000000000000005 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* RootView.swift */; };
+		B10000000000000000000006 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000006 /* KeychainStore.swift */; };
+		B10000000000000000000007 /* SecureStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000007 /* SecureStore.swift */; };
+		B10000000000000000000008 /* DeviceIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008 /* DeviceIdentity.swift */; };
+		B10000000000000000000009 /* ClientLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000009 /* ClientLogger.swift */; };
+		B10000000000000000000010 /* SocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000010 /* SocketClient.swift */; };
+		B10000000000000000000011 /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* AuthService.swift */; };
+		B10000000000000000000012 /* TaskCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* TaskCoordinator.swift */; };
+		B10000000000000000000013 /* WebPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* WebPage.swift */; };
+		B10000000000000000000014 /* WebViewShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* WebViewShell.swift */; };
+		B10000000000000000000015 /* NativeBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015 /* NativeBridge.swift */; };
+		B10000000000000000000016 /* PiPWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016 /* PiPWindowController.swift */; };
+		B10000000000000000000017 /* KeepAlive.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000017 /* KeepAlive.swift */; };
+		B10000000000000000000018 /* WdaClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018 /* WdaClient.swift */; };
+		B10000000000000000000019 /* ScriptEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019 /* ScriptEngine.swift */; };
+		B10000000000000000000020 /* ScriptBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000020 /* ScriptBridge.swift */; };
+		B10000000000000000000021 /* ProtocolConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000021 /* ProtocolConstants.swift */; };
+		B10000000000000000000022 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* JSONValue.swift */; };
+		B10000000000000000000023 /* SHA256.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000023 /* SHA256.swift */; };
+		B10000000000000000000024 /* ULID.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000024 /* ULID.swift */; };
+		B10000000000000000000025 /* Envelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000025 /* Envelope.swift */; };
+		B10000000000000000000026 /* HelloSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000026 /* HelloSigner.swift */; };
+		B10000000000000000000027 /* SequenceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000027 /* SequenceWindow.swift */; };
+		B10000000000000000000028 /* BinaryFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000028 /* BinaryFrame.swift */; };
+		B10000000000000000000029 /* ReconnectPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000029 /* ReconnectPolicy.swift */; };
+		B10000000000000000000030 /* WebPages in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000030 /* WebPages */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F10000000000000000000001 /* JwhAppMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JwhAppMain.swift; sourceTree = "<group>"; };
+		F10000000000000000000002 /* AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfig.swift; sourceTree = "<group>"; };
+		F10000000000000000000003 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		F10000000000000000000004 /* AppEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppEnvironment.swift; sourceTree = "<group>"; };
+		F10000000000000000000005 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		F10000000000000000000006 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Security/KeychainStore.swift; sourceTree = "<group>"; };
+		F10000000000000000000007 /* SecureStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Security/SecureStore.swift; sourceTree = "<group>"; };
+		F10000000000000000000008 /* DeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Security/DeviceIdentity.swift; sourceTree = "<group>"; };
+		F10000000000000000000009 /* ClientLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logging/ClientLogger.swift; sourceTree = "<group>"; };
+		F10000000000000000000010 /* SocketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Network/SocketClient.swift; sourceTree = "<group>"; };
+		F10000000000000000000011 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Auth/AuthService.swift; sourceTree = "<group>"; };
+		F10000000000000000000012 /* TaskCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task/TaskCoordinator.swift; sourceTree = "<group>"; };
+		F10000000000000000000013 /* WebPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebView/WebPage.swift; sourceTree = "<group>"; };
+		F10000000000000000000014 /* WebViewShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebView/WebViewShell.swift; sourceTree = "<group>"; };
+		F10000000000000000000015 /* NativeBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebView/NativeBridge.swift; sourceTree = "<group>"; };
+		F10000000000000000000016 /* PiPWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiP/PiPWindowController.swift; sourceTree = "<group>"; };
+		F10000000000000000000017 /* KeepAlive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepAlive.swift; sourceTree = "<group>"; };
+		F10000000000000000000018 /* WdaClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wda/WdaClient.swift; sourceTree = "<group>"; };
+		F10000000000000000000019 /* ScriptEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptEngine/ScriptEngine.swift; sourceTree = "<group>"; };
+		F10000000000000000000020 /* ScriptBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptEngine/ScriptBridge.swift; sourceTree = "<group>"; };
+		F10000000000000000000021 /* ProtocolConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtocolConstants.swift; sourceTree = "<group>"; };
+		F10000000000000000000022 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
+		F10000000000000000000023 /* SHA256.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SHA256.swift; sourceTree = "<group>"; };
+		F10000000000000000000024 /* ULID.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ULID.swift; sourceTree = "<group>"; };
+		F10000000000000000000025 /* Envelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Envelope.swift; sourceTree = "<group>"; };
+		F10000000000000000000026 /* HelloSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelloSigner.swift; sourceTree = "<group>"; };
+		F10000000000000000000027 /* SequenceWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceWindow.swift; sourceTree = "<group>"; };
+		F10000000000000000000028 /* BinaryFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinaryFrame.swift; sourceTree = "<group>"; };
+		F10000000000000000000029 /* ReconnectPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconnectPolicy.swift; sourceTree = "<group>"; };
+		F10000000000000000000030 /* WebPages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = WebPages; sourceTree = "<group>"; };
+		F10000000000000000000031 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F10000000000000000000032 /* JwhApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JwhApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D0000000000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D00000000000000000000010 = {
+			isa = PBXGroup;
+			children = (
+				D00000000000000000000011 /* JwhApp */,
+				D00000000000000000000017 /* Emm2Core */,
+				D00000000000000000000018 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D00000000000000000000011 /* JwhApp */ = {
+			isa = PBXGroup;
+			children = (
+				D00000000000000000000012 /* App */,
+				D00000000000000000000013 /* Core */,
+				D00000000000000000000014 /* Features */,
+				D00000000000000000000015 /* Runtime */,
+				D00000000000000000000016 /* Resources */,
+			);
+			path = JwhApp;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000012 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000001 /* JwhAppMain.swift */,
+				F10000000000000000000002 /* AppConfig.swift */,
+				F10000000000000000000003 /* AppState.swift */,
+				F10000000000000000000004 /* AppEnvironment.swift */,
+				F10000000000000000000005 /* RootView.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000013 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000006 /* KeychainStore.swift */,
+				F10000000000000000000007 /* SecureStore.swift */,
+				F10000000000000000000008 /* DeviceIdentity.swift */,
+				F10000000000000000000009 /* ClientLogger.swift */,
+				F10000000000000000000010 /* SocketClient.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000014 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000011 /* AuthService.swift */,
+				F10000000000000000000012 /* TaskCoordinator.swift */,
+				F10000000000000000000013 /* WebPage.swift */,
+				F10000000000000000000014 /* WebViewShell.swift */,
+				F10000000000000000000015 /* NativeBridge.swift */,
+				F10000000000000000000016 /* PiPWindowController.swift */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000015 /* Runtime */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000017 /* KeepAlive.swift */,
+				F10000000000000000000018 /* WdaClient.swift */,
+				F10000000000000000000019 /* ScriptEngine.swift */,
+				F10000000000000000000020 /* ScriptBridge.swift */,
+			);
+			path = Runtime;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000016 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000031 /* Info.plist */,
+				F10000000000000000000030 /* WebPages */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000017 /* Emm2Core */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000021 /* ProtocolConstants.swift */,
+				F10000000000000000000022 /* JSONValue.swift */,
+				F10000000000000000000023 /* SHA256.swift */,
+				F10000000000000000000024 /* ULID.swift */,
+				F10000000000000000000025 /* Envelope.swift */,
+				F10000000000000000000026 /* HelloSigner.swift */,
+				F10000000000000000000027 /* SequenceWindow.swift */,
+				F10000000000000000000028 /* BinaryFrame.swift */,
+				F10000000000000000000029 /* ReconnectPolicy.swift */,
+			);
+			path = Sources/Emm2Core;
+			sourceTree = "<group>";
+		};
+		D00000000000000000000018 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000032 /* JwhApp.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D00000000000000000000002 /* JwhApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D00000000000000000000004 /* Build configuration list for PBXNativeTarget "JwhApp" */;
+			buildPhases = (
+				D00000000000000000000009 /* Sources */,
+				D0000000000000000000000A /* Frameworks */,
+				D0000000000000000000000B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = JwhApp;
+			productName = JwhApp;
+			productReference = F10000000000000000000032 /* JwhApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D00000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					D00000000000000000000002 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = D00000000000000000000003 /* Build configuration list for PBXProject "JwhApp" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = D00000000000000000000010;
+			productRefGroup = D00000000000000000000018 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D00000000000000000000002 /* JwhApp */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D0000000000000000000000B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000030 /* WebPages in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D00000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B10000000000000000000001 /* JwhAppMain.swift in Sources */,
+				B10000000000000000000002 /* AppConfig.swift in Sources */,
+				B10000000000000000000003 /* AppState.swift in Sources */,
+				B10000000000000000000004 /* AppEnvironment.swift in Sources */,
+				B10000000000000000000005 /* RootView.swift in Sources */,
+				B10000000000000000000006 /* KeychainStore.swift in Sources */,
+				B10000000000000000000007 /* SecureStore.swift in Sources */,
+				B10000000000000000000008 /* DeviceIdentity.swift in Sources */,
+				B10000000000000000000009 /* ClientLogger.swift in Sources */,
+				B10000000000000000000010 /* SocketClient.swift in Sources */,
+				B10000000000000000000011 /* AuthService.swift in Sources */,
+				B10000000000000000000012 /* TaskCoordinator.swift in Sources */,
+				B10000000000000000000013 /* WebPage.swift in Sources */,
+				B10000000000000000000014 /* WebViewShell.swift in Sources */,
+				B10000000000000000000015 /* NativeBridge.swift in Sources */,
+				B10000000000000000000016 /* PiPWindowController.swift in Sources */,
+				B10000000000000000000017 /* KeepAlive.swift in Sources */,
+				B10000000000000000000018 /* WdaClient.swift in Sources */,
+				B10000000000000000000019 /* ScriptEngine.swift in Sources */,
+				B10000000000000000000020 /* ScriptBridge.swift in Sources */,
+				B10000000000000000000021 /* ProtocolConstants.swift in Sources */,
+				B10000000000000000000022 /* JSONValue.swift in Sources */,
+				B10000000000000000000023 /* SHA256.swift in Sources */,
+				B10000000000000000000024 /* ULID.swift in Sources */,
+				B10000000000000000000025 /* Envelope.swift in Sources */,
+				B10000000000000000000026 /* HelloSigner.swift in Sources */,
+				B10000000000000000000027 /* SequenceWindow.swift in Sources */,
+				B10000000000000000000028 /* BinaryFrame.swift in Sources */,
+				B10000000000000000000029 /* ReconnectPolicy.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		D00000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D00000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		D00000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = JwhApp/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jwh.emm2.client;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		D00000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = JwhApp/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jwh.emm2.client;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		D00000000000000000000003 /* Build configuration list for PBXProject "JwhApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D00000000000000000000005 /* Debug */,
+				D00000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D00000000000000000000004 /* Build configuration list for PBXNativeTarget "JwhApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D00000000000000000000007 /* Debug */,
+				D00000000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D00000000000000000000001 /* Project object */;
+}

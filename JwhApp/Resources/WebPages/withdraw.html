@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>提现</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <h1>提现</h1>
+
+  <div class="card">
+    <div class="row"><span class="label">可用余额</span><span class="value" id="balance">-</span></div>
+    <div class="row"><span class="label">最近消耗</span><span class="value" id="consumed">-</span></div>
+    <div class="row"><span class="label">刷新时间</span><span class="value" id="refreshedAt">-</span></div>
+    <p class="muted">余额直接取自服务端返回时刻，不在本地缓存额度。</p>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">支付宝收款账号</h2>
+    <div class="row"><span class="label">当前账号</span><span class="value" id="alipay">未绑定</span></div>
+    <div class="row" style="display:block;margin-top:12px">
+      <div class="label" style="margin-bottom:6px">修改收款账号（未绑定则先输入）</div>
+      <input id="alipayInput" type="text" placeholder="支付宝账号 / 手机号">
+    </div>
+    <div class="row" style="display:block;margin-top:12px">
+      <div class="label" style="margin-bottom:6px">真实姓名</div>
+      <input id="realName" type="text" placeholder="收款人真实姓名">
+    </div>
+    <div class="row" style="display:block;margin-top:12px">
+      <div class="label" style="margin-bottom:6px">提现金额</div>
+      <input id="amount" type="tel" placeholder="请输入提现金额">
+    </div>
+    <div class="error" id="error"></div>
+    <button id="submit" style="margin-top:6px">提交提现</button>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">提现记录</h2>
+    <p class="muted" id="records">暂无记录（提现接口未接通，占位）</p>
+  </div>
+
+  <p class="muted">
+    仅支持支付宝一种方式。提交时客户端生成 requestId 保证幂等；
+    超出单笔上限或单日次数限制时服务端返回 WITHDRAWAL_LIMIT_EXCEEDED。
+  </p>
+
+  <script>
+    (function () {
+      var errorEl = document.getElementById('error');
+
+      document.getElementById('submit').addEventListener('click', function () {
+        errorEl.textContent = '提现接口尚未接通（占位）：需服务端 /api/v1/withdrawals 与 webToken 换取接口就绪。';
+      });
+
+      document.getElementById('refreshedAt').textContent = new Date().toLocaleTimeString();
+
+      if (window.Emm2Native) {
+        window.Emm2Native.invoke('openWithdrawal', {}).catch(function () {});
+        window.Emm2Native.on('balanceUpdated', function () {
+          document.getElementById('refreshedAt').textContent = new Date().toLocaleTimeString();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
