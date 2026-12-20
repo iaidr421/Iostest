@@ -273,4 +273,13 @@ extension PiPWindowController: AVPictureInPictureSampleBufferPlaybackDelegate {
     ) {
         // 小窗尺寸变化，下一帧按原尺寸绘制即可（videoGravity 会缩放）。
     }
+
+    func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        skipByInterval skipInterval: CMTime,
+        completion completionHandler: @escaping () -> Void
+    ) {
+        // 只读浮窗：没有可 seek 的媒体时间线，直接回调完成。
+        completionHandler()
+    }
 }

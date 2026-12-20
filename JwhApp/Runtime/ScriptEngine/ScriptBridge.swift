@@ -13,6 +13,15 @@ struct ScriptParams {
     var contentId: String = ""
     var startAt: Int64 = 0
     var extra: JSONValue = .object([:])
+    /// `ctx.media.list()` 的素材清单（来自 `TASK_ASSIGN.mediaList`）。
+    var mediaList: JSONValue = .array([])
+    /// 素材清单的结构化版本（下载时使用 `mediaId` / `sha256`）。
+    var mediaItems: [TaskUnit.MediaItem] = []
+    /// 成功是否必须回传作品链接（发布类任务，方案 §7.4）。
+    var requireWorkUrl: Bool = false
+    /// `MEDIA_PULL` 需要的任务标识。
+    var taskId: Int64 = 0
+    var attemptId: Int64 = 0
 
     var jsonValue: JSONValue {
         .object([
@@ -27,6 +36,26 @@ struct ScriptParams {
             "startAt": .int(startAt),
             "extra": extra
         ])
+    }
+
+    /// 由下发单元构造脚本上下文（`ctx.params` 只读，`targetUrl`/`runs` 不得改写）。
+    static func make(from unit: TaskUnit, startAt: Int64 = 0) -> ScriptParams {
+        ScriptParams(
+            taskNo: unit.taskNo,
+            taskDefinitionNo: unit.taskDefinitionNo,
+            unitIndex: unit.unitIndex,
+            taskType: unit.taskType,
+            targetUrl: unit.targetUrl,
+            runs: unit.runs,
+            params: unit.params,
+            contentId: unit.params["contentId"]?.stringValue ?? "",
+            startAt: startAt == 0 ? Envelope.nowMilliseconds() : startAt,
+            mediaList: .array(unit.mediaList.map { $0.jsonValue }),
+            mediaItems: unit.mediaList,
+            requireWorkUrl: unit.requiresWorkUrl,
+            taskId: unit.taskId,
+            attemptId: unit.attemptId
+        )
     }
 }
 
@@ -116,7 +145,13 @@ final class ScriptBridge {
 
       ctx.media = {
         list: function () { return call('media', 'list', {}); },
-        fetch: function (url, localPath) { return call('media', 'fetch', { url: String(url), localPath: String(localPath) }); },
+        fetch: function (url, localPath) {
+          var args = { url: String(url) };
+          if (localPath !== undefined && localPath !== null && String(localPath) !== '') {
+            args.localPath = String(localPath);
+          }
+          return call('media', 'fetch', args);
+        },
         release: function () { call('media', 'release', {}); },
         ensureLocal: function () { call('media', 'ensureLocal', {}); },
         importToPhotos: function () { call('media', 'importToPhotos', {}); }
@@ -160,13 +195,23 @@ final class ScriptBridge {
     private let wda: WdaClient
     private let logger: ClientLogger
     private let device: DeviceSnapshot
+    /// 素材下载通道；为 nil 时 `ctx.media.fetch/ensureLocal` 仍回 `MEDIA_NOT_READY`。
+    private let media: MediaDownloader?
     private let maxSteps: Int
     private let logRingLimit = 500
 
     private var stepCount = 0
+    private var wdaCallCount = 0
     private var logRing: [String] = []
     private let lock = NSLock()
     private var canceled = false
+
+    /// 本次执行的 WDA 调用次数（进 `TASK_RESULT.metrics.wdaCalls`）。
+    var wdaCalls: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return wdaCallCount
+    }
 
     private(set) var termination: Termination = .none
     private(set) var completedRuns = 0
@@ -174,11 +219,12 @@ final class ScriptBridge {
     private(set) var submitted = false
     private(set) var evidenceNames: [String] = []
 
-    init(params: ScriptParams, wda: WdaClient, logger: ClientLogger, device: DeviceSnapshot, maxSteps: Int = 3000) {
+    init(params: ScriptParams, wda: WdaClient, logger: ClientLogger, device: DeviceSnapshot, media: MediaDownloader?, maxSteps: Int = 3000) {
         self.params = params
         self.wda = wda
         self.logger = logger
         self.device = device
+        self.media = media
         self.maxSteps = maxSteps
     }
 
@@ -236,12 +282,12 @@ final class ScriptBridge {
             if condition {
                 return ScriptBridge.success(.null)
             }
-            let code = arguments["code"]?.stringValue ?? "SCRIPT_ERROR"
+            let code = FailureCodes.normalizeScriptCode(arguments["code"]?.stringValue ?? "ASSERTION_FAILED")
             let message = arguments["msg"]?.stringValue ?? "断言失败"
             return ScriptBridge.failure(code: code, message: message)
 
         case "fail.fail":
-            let code = arguments["code"]?.stringValue ?? "SCRIPT_ERROR"
+            let code = FailureCodes.normalizeScriptCode(arguments["code"]?.stringValue ?? "SCRIPT_ERROR")
             let message = arguments["msg"]?.stringValue ?? "脚本主动失败"
             termination = .failure(code: code, message: message)
             return ScriptBridge.failure(code: code, message: message)
@@ -283,9 +329,11 @@ final class ScriptBridge {
 
         // MARK: ui
         case "ui.isReady":
+            noteWdaCall()
             return ScriptBridge.success(.bool(wda.probeStatusSync().ready))
 
         case "ui.source":
+            noteWdaCall()
             let result = wda.sourceSync()
             switch result {
             case .success(let xml):
@@ -330,6 +378,7 @@ final class ScriptBridge {
             }
 
         case "ui.screenshot":
+            noteWdaCall()
             let result = wda.requestSync(path: "/screenshot", method: "GET", body: nil, timeout: 30)
             switch result {
             case .failure(let error):
@@ -350,6 +399,7 @@ final class ScriptBridge {
             }
 
         case "ui.getClipboard":
+            noteWdaCall()
             let result = wda.requestSync(path: "/wda/getPasteboard", method: "GET", body: nil, timeout: 10)
             switch result {
             case .success(let value):
@@ -364,10 +414,57 @@ final class ScriptBridge {
 
         // MARK: media / photos
         case "media.list":
-            return ScriptBridge.success(.array([]))
-        case "media.fetch", "media.ensureLocal":
-            return ScriptBridge.failure(code: "MEDIA_NOT_READY", message: "素材通道未实现（占位）")
+            return ScriptBridge.success(params.mediaList)
+
+        case "media.ensureLocal":
+            guard let downloader = media else {
+                return ScriptBridge.failure(code: FailureCodes.mediaNotReady, message: "素材下载通道未接入（MEDIA_NOT_READY）")
+            }
+            guard !params.mediaItems.isEmpty else {
+                return ScriptBridge.success(.array([]))
+            }
+            switch downloader.ensureLocalSync(media: params.mediaItems, taskId: params.taskId, attemptId: params.attemptId) {
+            case .success(_):
+                // 方案 §7.4：`ensureLocal()` 返回 void，失败抛 `MEDIA_NOT_READY`。
+                return ScriptBridge.success(.null)
+            case .failure(let error):
+                return ScriptBridge.failure(code: ScriptBridge.failureCode(for: error), message: MediaDownloader.describe(error))
+            }
+
+        case "media.fetch":
+            guard let downloader = media else {
+                return ScriptBridge.failure(code: FailureCodes.mediaNotReady, message: "素材下载通道未接入（MEDIA_NOT_READY）")
+            }
+            let target = arguments["url"]?.stringValue ?? ""
+            guard let item = params.mediaItems.first(where: { ScriptBridge.matches(media: $0, target: target) }) else {
+                return ScriptBridge.failure(code: FailureCodes.mediaNotReady, message: "url 不对应任何下发素材：\(target)")
+            }
+            switch downloader.downloadSync(media: item, taskId: params.taskId, attemptId: params.attemptId) {
+            case .failure(let error):
+                return ScriptBridge.failure(code: ScriptBridge.failureCode(for: error), message: MediaDownloader.describe(error))
+            case .success(let cachedURL):
+                let localPath = arguments["localPath"]?.stringValue ?? ""
+                guard !localPath.isEmpty else {
+                    return ScriptBridge.success(.string(cachedURL.path))
+                }
+                let destination = URL(fileURLWithPath: localPath)
+                do {
+                    try FileManager.default.createDirectory(
+                        at: destination.deletingLastPathComponent(),
+                        withIntermediateDirectories: true
+                    )
+                    if FileManager.default.fileExists(atPath: destination.path) {
+                        try FileManager.default.removeItem(at: destination)
+                    }
+                    try FileManager.default.copyItem(at: cachedURL, to: destination)
+                    return ScriptBridge.success(.string(destination.path))
+                } catch {
+                    return ScriptBridge.failure(code: FailureCodes.mediaNotReady, message: "素材落盘失败：\(error.localizedDescription)")
+                }
+            }
+
         case "media.release":
+            // 缓存由 MediaDownloader 统一治理（TTL 7 天 / 2 GB），脚本无需显式释放。
             return ScriptBridge.success(.null)
         case "media.importToPhotos":
             return ScriptBridge.failure(code: "MEDIA_IMPORT_FAILED", message: "写入相册未实现（占位）")
@@ -388,7 +485,11 @@ final class ScriptBridge {
             return ScriptBridge.success(.null)
 
         case "result.setWorkUrl":
-            workUrl = arguments["url"]?.stringValue
+            let url = arguments["url"]?.stringValue ?? ""
+            guard ScriptBridge.isValidWorkUrl(url) else {
+                return ScriptBridge.failure(code: FailureCodes.scriptError, message: "作品链接必须是 http(s) URL，收到：\(url)")
+            }
+            workUrl = url
             return ScriptBridge.success(.null)
 
         case "result.addEvidence":
@@ -402,13 +503,13 @@ final class ScriptBridge {
             return ScriptBridge.failure(code: "TASK_FINISHED", message: "脚本结束（success）")
 
         case "result.fail":
-            let code = arguments["code"]?.stringValue ?? "SCRIPT_ERROR"
+            let code = FailureCodes.normalizeScriptCode(arguments["code"]?.stringValue ?? "SCRIPT_ERROR")
             let message = arguments["msg"]?.stringValue ?? "脚本主动失败"
             termination = .failure(code: code, message: message)
             return ScriptBridge.failure(code: code, message: message)
 
         default:
-            return ScriptBridge.failure(code: "SCRIPT_ERROR", message: "未支持的 API：\(namespace).\(method)")
+            return ScriptBridge.failure(code: FailureCodes.scriptError, message: "未支持的 API：\(namespace).\(method)")
         }
     }
 
@@ -443,6 +544,7 @@ final class ScriptBridge {
     }
 
     private func runWdaSync(_ operation: (@escaping (Result<Void, WdaClient.WdaError>) -> Void) -> Void) -> String {
+        noteWdaCall()
         let semaphore = DispatchSemaphore(value: 0)
         var outcome: Result<Void, WdaClient.WdaError> = .failure(.timeout)
         operation { result in
@@ -486,6 +588,38 @@ final class ScriptBridge {
             return ((0.5, 0.3), (0.5, 0.8), duration)
         default:
             return ((0.5, 0.8), (0.5, 0.3), duration)
+        }
+    }
+
+    private func noteWdaCall() {
+        lock.lock()
+        wdaCallCount += 1
+        lock.unlock()
+    }
+
+    /// 作品链接只接受 http(s)（`workUrl` 会被服务端直接落库并展示）。
+    static func isValidWorkUrl(_ value: String) -> Bool {
+        guard let url = URL(string: value), let scheme = url.scheme?.lowercased() else { return false }
+        return (scheme == "http" || scheme == "https") && (url.host?.isEmpty == false)
+    }
+
+    /// `ctx.media.fetch(url)` 的匹配口径：支持 sha256、`mediaId` 文本，或 URL 路径尾部为 `mediaId`。
+    static func matches(media item: TaskUnit.MediaItem, target: String) -> Bool {
+        guard !target.isEmpty else { return false }
+        if !item.sha256.isEmpty && target.lowercased() == item.sha256.lowercased() {
+            return true
+        }
+        let mediaIdText = String(item.mediaId)
+        return target == mediaIdText || target.hasSuffix("/\(mediaIdText)") || target.hasSuffix(mediaIdText)
+    }
+
+    /// 下载失败 → 脚本可见失败码：网络/传输类用 `NETWORK_ERROR`，素材本身问题用 `MEDIA_NOT_READY`。
+    static func failureCode(for error: MediaDownloader.DownloadError) -> String {
+        switch error {
+        case .timeout, .notConnected, .rejected:
+            return FailureCodes.networkError
+        case .hashMismatch, .writeFailed, .tooLarge:
+            return FailureCodes.mediaNotReady
         }
     }
 

@@ -17,6 +17,11 @@ public enum SHA256 {
         0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2
     ]
 
+    /// 32 位循环右移（SHA-256 的 σ/Σ 函数使用）。
+    private static func rotr(_ value: UInt32, _ count: UInt32) -> UInt32 {
+        (value >> count) | (value << (32 - count))
+    }
+
     /// 计算 SHA-256 摘要。
     public static func hash(_ message: [UInt8]) -> [UInt8] {
         var h0: UInt32 = 0x6A09E667

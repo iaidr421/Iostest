@@ -16,28 +16,45 @@ final class ScriptEngine {
         var submitted: Bool
         var evidenceNames: [String]
         var elapsedMs: Int
+        /// WDA 调用次数（进 `TASK_RESULT.metrics.wdaCalls`）。
+        var wdaCalls: Int
     }
 
     private let queue = DispatchQueue(label: "com.jwh.emm2.script")
     private let logger: ClientLogger
     private let wda: WdaClient
     private let device: DeviceSnapshot
+    private let media: MediaDownloader?
 
     private var bridge: ScriptBridge?
     private var context: JSContext?
+    /// 取消请求可能在脚本上下文建立之前到达（例如接单后立刻被服务端取消），先记账再下传。
+    private let cancelLock = NSLock()
+    private var cancelRequested = false
 
-    init(logger: ClientLogger, wda: WdaClient, device: DeviceSnapshot) {
+    init(logger: ClientLogger, wda: WdaClient, device: DeviceSnapshot, media: MediaDownloader? = nil) {
         self.logger = logger
         self.wda = wda
         self.device = device
+        self.media = media
     }
 
     /// 执行一个单元的脚本。
     func run(script: String, params: ScriptParams, maxSteps: Int = 3000, completion: @escaping (Outcome) -> Void) {
         queue.async {
             let startedAt = Date()
-            let bridge = ScriptBridge(params: params, wda: self.wda, logger: self.logger, device: self.device, maxSteps: maxSteps)
+            let bridge = ScriptBridge(
+                params: params,
+                wda: self.wda,
+                logger: self.logger,
+                device: self.device,
+                media: self.media,
+                maxSteps: maxSteps
+            )
             self.bridge = bridge
+            if self.isCancelRequested {
+                bridge.cancel()
+            }
 
             let context = JSContext()
             self.context = context
@@ -68,13 +85,13 @@ final class ScriptEngine {
 
             switch bridge.termination {
             case .success:
-                // 成功必须回传作品链接，且宿主计数 >= 1（方案 §7.4）。
+                // 成功：宿主计数 ≥ 1；发布类任务（RequireWorkUrl = 1）必须回传作品链接（方案 §7.4）。
                 if bridge.completedRuns < 1 {
-                    self.finish(bridge: bridge, startedAt: startedAt, failureCode: "RESULT_INVALID", failureMessage: "success() 前未调用 completeRun()", completion: completion)
+                    self.finish(bridge: bridge, startedAt: startedAt, failureCode: FailureCodes.resultInvalid, failureMessage: "success() 前未调用 completeRun()", completion: completion)
                     return
                 }
-                if bridge.workUrl == nil {
-                    self.finish(bridge: bridge, startedAt: startedAt, failureCode: "RESULT_INVALID", failureMessage: "成功必须通过 setWorkUrl() 回传作品链接", completion: completion)
+                if params.requireWorkUrl && bridge.workUrl == nil {
+                    self.finish(bridge: bridge, startedAt: startedAt, failureCode: FailureCodes.resultInvalid, failureMessage: "发布类任务成功必须通过 setWorkUrl() 回传作品链接", completion: completion)
                     return
                 }
                 self.finish(bridge: bridge, startedAt: startedAt, failureCode: nil, failureMessage: nil, completion: completion)
@@ -102,7 +119,16 @@ final class ScriptEngine {
 
     /// 取消：只置标志，正在执行的 JS 会在下一次原生调用时抛出 TASK_CANCELED。
     func cancel() {
+        cancelLock.lock()
+        cancelRequested = true
+        cancelLock.unlock()
         bridge?.cancel()
+    }
+
+    private var isCancelRequested: Bool {
+        cancelLock.lock()
+        defer { cancelLock.unlock() }
+        return cancelRequested
     }
 
     private func finish(
@@ -120,7 +146,8 @@ final class ScriptEngine {
             canceled: bridge.isCanceled,
             submitted: bridge.submitted,
             evidenceNames: bridge.evidenceNames,
-            elapsedMs: Int(Date().timeIntervalSince(startedAt) * 1000)
+            elapsedMs: Int(Date().timeIntervalSince(startedAt) * 1000),
+            wdaCalls: bridge.wdaCalls
         )
         DispatchQueue.main.async {
             completion(outcome)

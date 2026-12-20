@@ -42,11 +42,38 @@
 - [ ] Keychain 行为：杀进程重启后仍能读到 `installationId` 与 `deviceSecret`；卸载重装保留（抹机才丢）。
 - [ ] 相册权限：首次写入/读取时弹窗，拒绝后 `ctx.photos.permission()` 返回 `denied`。
 
-## E. 必须补做（当前是占位，不属于「验证」而属于「实现」）
+## E. 任务主线（服务端实现 `TASK_*` 后逐项过）
+
+服务端 `src/` 目前还没有 `TASK_PULL` / `TASK_ACCEPT` / `TASK_RESULT` 处理器（grep 只命中状态机与状态服务），下面几项必须与后端一起过。
+
+- [ ] 放一份可执行脚本到 `Documents/Scripts/<scriptVersionId>/main.js`（或用 `Documents/Scripts/dev-override.js`），日志里能看到「使用开发覆盖脚本」告警。
+- [ ] 点「开始任务」→ 客户端发 `TASK_PULL`；服务端回 `TASK_ASSIGN` 后客户端校验通过并发 `TASK_ACCEPT`。
+- [ ] 服务端回 `TASK_ACCEPT_OK` 前**不得**执行脚本（可在脚本首行写 `ctx.log.info('start')` 对照日志时间）。
+- [ ] 不回 `TASK_ACCEPT_OK` 时，客户端用同一 `attemptId` 重发 2 次后放弃并重新 `TASK_PULL`。
+- [ ] 成功路径：`TASK_RESULT` 带 `success=true`、`completedRuns`（= 宿主计数）、`workUrl`（发布类必填）、`phase=finished`，且**不带** `evidence`。
+- [ ] `completedRuns = 0` 却 `success()` 的脚本，服务端按 `RESULT_INVALID` 拒绝。
+- [ ] 失败路径：`TASK_RESULT` 带业务 `failCode`、`evidence.screenshotTransferIds`、`sourceTransferId`、`logTransferId`、`evidenceMediaIds`。
+- [ ] 服务端 `MEDIA_*` 未实现时：结果仍上报业务失败码，`metrics.evidenceIssues` 出现 `EVIDENCE_UPLOAD_FAILED`。
+- [ ] 单元超时：宿主强杀脚本并报 `TASK_TIMEOUT`（脚本页面不动、WDA 卡死场景）。
+- [ ] `RESULT_ACK` 不回：客户端按 2/4/8/16 秒退避重发 4 次，之后进待重发队列，重连后补发。
+- [ ] 重复下发同一 `taskId + attemptId` 不会执行两次（日志「忽略重复下发的单元」）。
+- [ ] `TASK_CANCEL` 中断执行：回 `TASK_CANCEL_ACK`，且**不**再补发 `TASK_RESULT`。
+- [ ] 失败证据：截图是 JPEG（不是 PNG），控件树是 WDA `/source` 的 XML，日志包覆盖执行前 10 分钟。
+- [ ] `SCRIPT_SYNC` 本地命中：收到 S→C `SCRIPT_SYNC` 后直接回 `SCRIPT_ACK{ok=true}`，不再发起下载。
+- [ ] `SCRIPT_SYNC` 本地缺失：客户端发 C→S `SCRIPT_SYNC`（`scriptVersionId`/`scriptCode`/`packageSha256`）按需拉取；服务端回 S→C `SCRIPT_SYNC` 后用 `MEDIA_PUSH(purpose=script)` 推包，脚本落 `Documents/Scripts/<versionId>/main.js`，并回一次 `SCRIPT_ACK{ok=true, verified=true}`。
+- [ ] 同类型只留一个版本：连续同步两个 `scriptCode` 相同、版本不同的脚本，`Documents/Scripts/` 只剩新版本目录，`index.json` 只保留一条。
+- [ ] `ctx.media.ensureLocal()`：服务端回 `MEDIA_PUSH` 后客户端先回 `MEDIA_READY{accept=true, offset}`，分片落 `Documents/Media/cache/<sha256>`；再次执行同一任务应直接命中缓存（日志「命中本地缓存」，不再发 `MEDIA_PULL` 传输）。
+- [ ] 单元带 `mediaList` 时：`TASK_ACCEPT_OK` 之后先预取素材再启动脚本（日志顺序「准备素材」→「执行中」）；预取失败按 `MEDIA_NOT_READY` 上报并采集失败证据。
+- [ ] 缓存命中回执：再次收到同一素材的 `MEDIA_PUSH` 时只回 `MEDIA_READY{accept=false, code=CACHED, offset=sizeBytes}`，服务端不再发分片与 `MEDIA_END`，客户端也不回 `MEDIA_RESULT`。
+- [ ] 超限拒绝：声明大小超过用途上限时回 `MEDIA_READY{accept=false, code=MEDIA_TOO_LARGE}`，服务端停止发送。
+- [ ] 断点续传：传输到一半断开（kill 服务端），重连后 `MEDIA_READY.offset > 0`，最终文件 SHA256 与 `MEDIA_END.sha256` 一致、大小与 `sizeBytes` 一致。
+- [ ] 证据降级：断网执行一个失败单元 → `TASK_RESULT` 仍按业务失败码上报、`metrics.evidenceIssues` 含 `EVIDENCE_UPLOAD_FAILED`；`Documents/PendingEvidence/<taskId>-<attemptId>/` 保留证据；恢复网络并重连后自动补传，目录最终被清理。
+
+## F. 必须补做（当前是占位，不属于「验证」而属于「实现」）
 
 - [ ] 第三方账号校验（替换 `StubThirdPartyAuthProvider`）。
-- [ ] 任务执行链路：`TASK_ACCEPT`/`TASK_ACCEPT_OK` 握手、`TaskRunner`、`TASK_RESULT`（含宿主计数 `completedRuns` 与 `workUrl`）。
-- [ ] 二进制通道：素材拉取、失败截图（JPEG q80）与控件树、脚本包 `SCRIPT_SYNC`、日志上报。
+- [ ] 服务端 `MEDIA_*`（`MEDIA_PULL`/`MEDIA_PUSH`/`MEDIA_RESULT`）与 `SCRIPT_*` 处理器已实现，按附录 B.10/B.11 复核 `CACHED` 与 `SCRIPT_SYNC` 双向口径。
+- [ ] 若脚本包实际是 zip/目录包，补解包逻辑（当前按 UTF-8 `main.js` 落盘）。
 - [ ] 控件树原生解析与 `ctx.ui.find/waitFor/tap/type` 真实实现（方案 §7.4.1）。
 - [ ] `webToken` 换取与续期；`/api/v1/*` 页面接口。
 - [ ] `client.pip.enabled` 远端开关字段（需服务端 `HELLO_OK` 增加字段）。

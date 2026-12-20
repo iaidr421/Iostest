@@ -50,11 +50,16 @@ final class SocketClient {
     var onHelloOk: ((Envelope) -> Void)?
     var onHeartbeatAck: ((Envelope) -> Void)?
     var onEvent: ((Envelope) -> Void)?
+    /// 二进制帧（方案 §5.2.2）：截图/控件树/日志/脚本包/素材的分片负载。
+    var onBinaryFrame: ((BinaryFrame) -> Void)?
     /// 需要用户重新登录/停止接单的场景：DEVICE_REVOKED、SESSION_TAKEOVER、鉴权连续失败。
     var onFatal: ((String) -> Void)?
 
     /// 心跳用的运行态快照来源。
     var taskSnapshotProvider: () -> TaskSnapshot = { TaskSnapshot() }
+
+    /// `HELLO.scripts` 上报的已装脚本清单来源（方案 §5.3：HELLO 上报已装版本）。
+    var installedScriptsProvider: () -> JSONValue = { .array([]) }
 
     // MARK: - 私有状态（仅 queue 上访问）
 
@@ -191,7 +196,7 @@ final class SocketClient {
             "osVersion": .string(device.osVersion),
             "wdaReady": .bool(wda.isReady),
             "screen": device.screenJSON,
-            "scripts": .array([])
+            "scripts": installedScriptsProvider()
         ]
 
         let snapshot = taskSnapshotProvider()
@@ -334,6 +339,53 @@ final class SocketClient {
         }
     }
 
+    /// 发送一帧二进制负载（方案 §5.2.2）。二进制帧没有信封 seq，只有 32 字节头。
+    func sendBinary(_ frame: Data, completion: ((Bool) -> Void)? = nil) {
+        queue.async { [self] in
+            guard self.currentState == .online, let task = self.websocketTask else {
+                self.logger.warn("连接未就绪，丢弃二进制帧 \(frame.count) 字节", tag: "Socket")
+                if let completion = completion {
+                    DispatchQueue.main.async { completion(false) }
+                }
+                return
+            }
+            guard frame.count >= BinaryFrame.headerLength, frame.count <= BinaryFrame.maxChunkSize + BinaryFrame.headerLength else {
+                self.logger.error("二进制帧长度非法：\(frame.count) 字节", tag: "Socket")
+                if let completion = completion {
+                    DispatchQueue.main.async { completion(false) }
+                }
+                return
+            }
+
+            task.send(.data(frame)) { [weak self] error in
+                guard let self = self else { return }
+                self.queue.async {
+                    if let error = error {
+                        self.logger.warn("二进制帧发送失败：\(error.localizedDescription)", tag: "Socket")
+                        if let completion = completion {
+                            DispatchQueue.main.async { completion(false) }
+                        }
+                        self.handleDisconnectLocked(reason: "二进制发送失败", isAuthFailure: false)
+                        return
+                    }
+                    if let completion = completion {
+                        DispatchQueue.main.async { completion(true) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleBinaryLocked(_ data: Data) {
+        do {
+            let frame = try BinaryFrame.decode(data)
+            let handler = onBinaryFrame
+            DispatchQueue.main.async { handler?(frame) }
+        } catch {
+            logger.warn("二进制帧解析失败：\(error)", tag: "Socket")
+        }
+    }
+
     private func makeEnvelopeLocked(type: String, body: JSONValue) -> Envelope {
         Envelope(
             type: type,
@@ -393,8 +445,7 @@ final class SocketClient {
                     case .string(let text):
                         self.handleTextLocked(text)
                     case .data(let data):
-                        // 二进制通道（截图/控件树/日志/脚本包）在服务端 P5 阶段启用，当前只记录。
-                        self.logger.warn("收到二进制帧 \(data.count) 字节，二进制通道暂未接通", tag: "Socket")
+                        self.handleBinaryLocked(data)
                     @unknown default:
                         break
                     }
@@ -552,7 +603,7 @@ final class SocketClient {
         guard currentState != .stopped, currentState != .unauthorized else { return }
 
         if let start = connectedAt {
-            reconnectPolicy.resetIfStable(elapsed: Date().timeIntervalSince(start))
+            _ = reconnectPolicy.resetIfStable(elapsed: Date().timeIntervalSince(start))
         }
 
         shutdownTransportLocked()

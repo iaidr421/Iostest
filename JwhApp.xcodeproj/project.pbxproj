@@ -36,6 +36,13 @@
 		B10000000000000000000027 /* SequenceWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000027 /* SequenceWindow.swift */; };
 		B10000000000000000000028 /* BinaryFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000028 /* BinaryFrame.swift */; };
 		B10000000000000000000029 /* ReconnectPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000029 /* ReconnectPolicy.swift */; };
+		B10000000000000000000033 /* FailureCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000033 /* FailureCodes.swift */; };
+		B10000000000000000000034 /* TaskUnit.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000034 /* TaskUnit.swift */; };
+		B10000000000000000000035 /* TaskResultBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000035 /* TaskResultBuilder.swift */; };
+		B10000000000000000000036 /* MediaUploader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000036 /* MediaUploader.swift */; };
+		B10000000000000000000037 /* EvidenceCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000037 /* EvidenceCollector.swift */; };
+		B10000000000000000000038 /* ScriptPackageStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000038 /* ScriptPackageStore.swift */; };
+		B10000000000000000000039 /* MediaDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000039 /* MediaDownloader.swift */; };
 		B10000000000000000000030 /* WebPages in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000030 /* WebPages */; };
 /* End PBXBuildFile section */
 
@@ -69,6 +76,13 @@
 		F10000000000000000000027 /* SequenceWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceWindow.swift; sourceTree = "<group>"; };
 		F10000000000000000000028 /* BinaryFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BinaryFrame.swift; sourceTree = "<group>"; };
 		F10000000000000000000029 /* ReconnectPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconnectPolicy.swift; sourceTree = "<group>"; };
+		F10000000000000000000033 /* FailureCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailureCodes.swift; sourceTree = "<group>"; };
+		F10000000000000000000034 /* TaskUnit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskUnit.swift; sourceTree = "<group>"; };
+		F10000000000000000000035 /* TaskResultBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskResultBuilder.swift; sourceTree = "<group>"; };
+		F10000000000000000000036 /* MediaUploader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Media/MediaUploader.swift; sourceTree = "<group>"; };
+		F10000000000000000000037 /* EvidenceCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Task/EvidenceCollector.swift; sourceTree = "<group>"; };
+		F10000000000000000000038 /* ScriptPackageStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptEngine/ScriptPackageStore.swift; sourceTree = "<group>"; };
+		F10000000000000000000039 /* MediaDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Media/MediaDownloader.swift; sourceTree = "<group>"; };
 		F10000000000000000000030 /* WebPages */ = {isa = PBXFileReference; lastKnownFileType = folder; path = WebPages; sourceTree = "<group>"; };
 		F10000000000000000000031 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F10000000000000000000032 /* JwhApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JwhApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -135,6 +149,7 @@
 			children = (
 				F10000000000000000000011 /* AuthService.swift */,
 				F10000000000000000000012 /* TaskCoordinator.swift */,
+				F10000000000000000000037 /* EvidenceCollector.swift */,
 				F10000000000000000000013 /* WebPage.swift */,
 				F10000000000000000000014 /* WebViewShell.swift */,
 				F10000000000000000000015 /* NativeBridge.swift */,
@@ -150,6 +165,9 @@
 				F10000000000000000000018 /* WdaClient.swift */,
 				F10000000000000000000019 /* ScriptEngine.swift */,
 				F10000000000000000000020 /* ScriptBridge.swift */,
+				F10000000000000000000038 /* ScriptPackageStore.swift */,
+				F10000000000000000000036 /* MediaUploader.swift */,
+				F10000000000000000000039 /* MediaDownloader.swift */,
 			);
 			path = Runtime;
 			sourceTree = "<group>";
@@ -175,6 +193,9 @@
 				F10000000000000000000027 /* SequenceWindow.swift */,
 				F10000000000000000000028 /* BinaryFrame.swift */,
 				F10000000000000000000029 /* ReconnectPolicy.swift */,
+				F10000000000000000000033 /* FailureCodes.swift */,
+				F10000000000000000000034 /* TaskUnit.swift */,
+				F10000000000000000000035 /* TaskResultBuilder.swift */,
 			);
 			path = Sources/Emm2Core;
 			sourceTree = "<group>";
@@ -286,6 +307,13 @@
 				B10000000000000000000027 /* SequenceWindow.swift in Sources */,
 				B10000000000000000000028 /* BinaryFrame.swift in Sources */,
 				B10000000000000000000029 /* ReconnectPolicy.swift in Sources */,
+				B10000000000000000000033 /* FailureCodes.swift in Sources */,
+				B10000000000000000000034 /* TaskUnit.swift in Sources */,
+				B10000000000000000000035 /* TaskResultBuilder.swift in Sources */,
+				B10000000000000000000036 /* MediaUploader.swift in Sources */,
+				B10000000000000000000037 /* EvidenceCollector.swift in Sources */,
+				B10000000000000000000038 /* ScriptPackageStore.swift in Sources */,
+				B10000000000000000000039 /* MediaDownloader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

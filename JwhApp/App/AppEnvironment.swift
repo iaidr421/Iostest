@@ -32,7 +32,7 @@ final class AppEnvironment {
         wda = WdaClient(logger: logger)
         socket = SocketClient(logger: logger, secureStore: secureStore, device: device, wda: wda)
         auth = AuthService(logger: logger, secureStore: secureStore, device: device, socket: socket, wda: wda)
-        tasks = TaskCoordinator(socket: socket, logger: logger, wda: wda, state: state, secureStore: secureStore)
+        tasks = TaskCoordinator(socket: socket, logger: logger, wda: wda, state: state, secureStore: secureStore, device: device)
 
         bridge.environment = self
         wire()
@@ -191,6 +191,9 @@ final class AppEnvironment {
         refreshSessionDisplay()
         refreshDiagnostics()
         bridge.emitSessionChanged()
+
+        // 重连后补发未确认的 TASK_RESULT 并重新拉取（方案 §5.6.2）。
+        tasks.handleReconnected()
 
         // WDA 探测随建连刷新一次（方案 §8.6：建连后 / 每次心跳轻量探测）。
         wda.probeStatus { [weak self] status in

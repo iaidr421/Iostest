@@ -20,12 +20,13 @@ client/
 │   │   └── Logging/                  # ClientLogger（按天滚动 / 保留 3 天 / 03:00 清理）
 │   ├── Features/
 │   │   ├── Auth/                     # DEVICE_LOGIN（独立连接）+ 第三方校验占位
-│   │   ├── Task/                     # 开始/停止任务、下行指令应答（执行链路占位）
+│   │   ├── Task/                     # 任务主线：接单握手、执行脚本、失败证据、TASK_RESULT
 │   │   ├── WebView/                  # WebViewShell、NativeBridge（白名单 7 个方法）
 │   │   └── PiP/                      # 画中画「任务进行中」浮窗
 │   ├── Runtime/
 │   │   ├── Wda/                      # 127.0.0.1:8100 会话封装（只调用，不启动 WDA）
-│   │   ├── ScriptEngine/             # JavaScriptCore + ctx 能力对象
+│   │   ├── Media/                    # MediaUploader（上传）+ MediaDownloader（MEDIA_PULL/分片/续传/缓存）
+│   │   ├── ScriptEngine/             # JavaScriptCore + ctx 能力对象 + 本地脚本缓存
 │   │   └── KeepAlive.swift           # 静音音频保活
 │   └── Resources/                    # Info.plist、内置页面 WebPages/
 ├── Sources/Emm2Core/                 # 平台无关协议层（信封/签名/seq/二进制帧/重连）
@@ -95,6 +96,15 @@ swift test
 | 页面事件 | `sessionChanged` / `taskStateChanged` / `noticeUpdated` / `balanceUpdated` |
 | WDA | `WdaClient`：`/status`、`/session`、launch/activate/source/screenshot/tap/swipe/keys/getPasteboard |
 | 脚本引擎 | JavaScriptCore 独立串行队列；`ctx` 全量方法签名按 §7.4 注入，步数上限、取消检查 |
+| 任务主线 | `TASK_PULL`/`TASK_ASSIGN` → 校验（WDA / 脚本缓存 / `runs ≤ 120`）→ `TASK_ACCEPT` + `TASK_ACCEPT_OK`（未收到就同 `attemptId` 重发，最多 2 次）→ 执行 → `TASK_RESULT` → `RESULT_ACK`（未确认就地退避重发 4 次，再进重连补发队列）→ 清理 → 再拉一条 |
+| 成功结果 | 只报完成状态：`plannedRuns`/`completedRuns`（宿主计数，`completeRun()` 幂等封顶）、`workUrl`（发布类 `TaskType 100/110/120` 必填）、`phase=finished`、`metrics`；`completedRuns = 0` 或发布类缺 `workUrl` 一律按 `RESULT_INVALID` |
+| 失败结果 | 自动采集失败截图（WDA `/screenshot` → JPEG q80）+ 控件树（`/source`）+ 执行前 10 分钟日志包，经 `MEDIA_BEGIN/END` 上传后带 `evidence` 与 `evidenceMediaIds` 上报；采集/上传失败只写 `metrics.evidenceIssues`，**不覆盖业务失败码** |
+| 超时与取消 | 单元超时（`timeoutSec`，缺省 `runs × 60 + 180`）由宿主强杀并报 `TASK_TIMEOUT`；`TASK_CANCEL` 只回 `TASK_CANCEL_ACK`（终态归服务端），本端「停止任务」发 `TASK_STOP` 不重复报结果 |
+| 失败码 | `FailureCodes` 按 §7.7.1 分「脚本可上报」与「宿主专用」两组，脚本传入宿主专用码或自由文本一律降级为 `SCRIPT_ERROR` |
+| 脚本同步 | `SCRIPT_SYNC` 为双向指令（§5.3、附录 B.11）：客户端缺脚本时主动发 `SCRIPT_SYNC`（C→S，`scriptVersionId`/`scriptCode`/`packageSha256`）按需拉取，服务端回 `SCRIPT_SYNC`（S→C，带 `transferId`/`chunkSize`）后以 `MEDIA_PUSH(purpose=script)` 推脚本包；本地已有时收到 S→C 通知直接回 `SCRIPT_ACK{ok=true}`。SHA256 校验后落 `Documents/Scripts/<versionId>/`，**按 `scriptCode`（缺省按 `taskType`）只保留一个版本**并删除旧目录；`HELLO.scripts` 上报已装清单 |
+| 素材下载 | 单元接受后、脚本启动前按 `mediaList` 预取（§7.5 第 2 步）；`ctx.media.ensureLocal/fetch` 也可按需触发 `MEDIA_PULL{taskId, items[{mediaId,sha256,offset}]}` → `MEDIA_PUSH` → `MEDIA_READY` → 分片 → `MEDIA_END` → SHA256 校验 → `MEDIA_RESULT`；缓存 `Media/cache/<sha256>`（TTL 7 天、2 GB 上限、按 mtime 淘汰）；`sha256 + 大小`命中时只回 `MEDIA_READY{accept=false, code=CACHED, offset=sizeBytes}` 跳过传输（服务端停止发送，不再回 `MEDIA_RESULT`）；预取失败按 `MEDIA_NOT_READY` 上报 |
+| 断点续传 | 分片先落 `Media/partial/<key>.part`，重试/重连后按已落盘大小对 `chunkSize` 取整回 `MEDIA_READY.offset`；只有 `chunkSize` 与 `sha256` 与 sidecar 一致才复用，否则整包重来 |
+| 证据降级 | 证据上传失败的文件**不删除**，转存 `Documents/PendingEvidence/<taskId>-<attemptId>/`（`manifest.json` 记用途/mime/次数）；重连立即补传、之后每 5 分钟重试，补齐或 7 天后清理；`TASK_RESULT` 不因证据失败阻塞，业务失败码不被覆盖 |
 | 画中画 | `AVPictureInPictureController` + `AVSampleBufferDisplayLayer` 每秒一帧合成帧 |
 | 保活 | 静音音频（`UIBackgroundModes: audio`） |
 
@@ -103,15 +113,41 @@ swift test
 | 位置 | 现状 |
 |---|---|
 | 第三方账号校验 | `StubThirdPartyAuthProvider`：不发网络请求，按登录名派生 `externalSubAccountId` |
-| 任务执行链路 | 收到 `TASK_ASSIGN` 一律回 `TASK_REJECT`；`TaskRunner`、`TASK_ACCEPT` 握手、`TASK_RESULT`、重发队列均未实现 |
-| 素材/证据/脚本包 | 二进制通道（`MEDIA_*`）未接通；`ctx.media.*`、失败截图与控件树上传、`SCRIPT_SYNC` 拉包都是失败占位 |
+| 脚本包格式 | 客户端把脚本包正文按 **UTF-8 的 `main.js` 文本**落盘；若服务端实际下发 zip/目录包，需要补解包（本工程未引入压缩库）。本地联调仍可放 `Documents/Scripts/dev-override.js`（代码里有明确告警日志） |
+| 证据上传的服务端侧 | 客户端 `MEDIA_*` 上传与降级队列均已实现，但服务端 `MEDIA_*` 处理器尚未实现，实际会走到 `EVIDENCE_UPLOAD_FAILED` 并进入待补传队列 |
 | 控件定位 | `ctx.ui.find/exists/waitFor/tap/type/pickFromAlbum` 返回占位失败（未做控件树原生解析） |
 | `ctx.app.openUrl` | 返回 `APP_LAUNCH_FAILED`（WDA 无稳定 URL 打开接口，需真机验证 deep link） |
 | webToken | `sessionJSON` 里固定 `null`，服务端换取接口未提供；页面不得据此做权限判断 |
 | 余额/公告/提现/客服 | 页面只做静态展示与占位提示，未接 `/api/v1/*` |
 | PiP 远端开关 | `client.pip.enabled` 在服务端 `HELLO_OK` 中还没有字段，目前只用本地缓存值 |
-| 日志上报 | 失败日志只落本地文件，`MEDIA_BEGIN(purpose=log)` 上传未实现 |
+| 远程日志调取 | `CLIENT_LOG_FETCH` 只落本地文件并回 `CLIENT_LOG_RESULT`，日志包上传未接通 |
 | 画中画/保活 | 代码路径完整但**未在真机验证**；模拟器基本不支持 PiP |
+| 纯 JS 死循环 | JavaScriptCore 无可中断接口，死循环时取消不生效，只能放弃上下文（方案 §7.5 已说明的有损兜底） |
+
+## 待确认（与草案/服务端不一致或文档未定）
+
+1. **`TASK_RESULT` / `TASK_ACCEPT` / `TASK_REJECT` 的字段名**：附录 B.2/B.3 给了 `TASK_RESULT` 全量字段，已按原文实现；
+   `TASK_ACCEPT`（`taskId`/`attemptId`/`missingMedia`）与 `TASK_REJECT`（`taskId`/`attemptId`/`reason`/`message`）
+   文档只有文字描述没有报文样例，服务端实现时需要对齐字段名。
+2. **脚本按需拉取指令方向（已对齐）**：§5.3 将 `SCRIPT_SYNC` 定为**双向**——C→S 是按需拉取请求
+   （`scriptVersionId`/`scriptCode`/`packageSha256`），S→C 是版本信息与推送声明（`transferId`/`chunkSize`/签名）；
+   服务端回 `SCRIPT_SYNC` 后经 `MEDIA_PUSH(purpose=script)` 推包，客户端安装完成后回 `SCRIPT_ACK`（安装结果）。
+   客户端不再用 `SCRIPT_ACK{needSync=true}` 当拉取信号。报文见附录 B.11。
+3. **`CACHED` 回执形态（已对齐）**：命中本地缓存时**只回**
+   `MEDIA_READY{transferId, accept=false, code=CACHED, offset=sizeBytes}`，服务端收到即停止发送；
+   **不再回 `MEDIA_RESULT`**（该帧只用于 `MEDIA_END` 之后的校验结果）。报文见附录 B.10。
+4. **脚本包正文格式与 `PackageSha256` 口径**：按 UTF-8 `main.js` 处理，并且要求 `SCRIPT_SYNC.PackageSha256`
+   **等于实际推送字节的 SHA256**（与 `MEDIA_END.sha256` 一致）；若实际是 zip 包，需要补解包并重新定义比对对象。
+5. **`MEDIA_*` 超限/未知传输的错误码（已对齐）**：文件超过用途上限回 `MEDIA_READY{accept=false, code=MEDIA_TOO_LARGE}`
+   （§5.10 新增 `MEDIA_TOO_LARGE`）；未知 `transferId`/无等待者回 `MEDIA_READY{accept=false, code=BAD_REQUEST}`；
+   本地写入失败回 `INTERNAL_ERROR`。拒绝传输一律只回一帧 `MEDIA_READY`，不再补 `MEDIA_RESULT`。
+6. **`MEDIA_PULL` 是否带 `attemptId`**：方案只写 `taskId` + `items`；本实现额外带了 `attemptId` 便于服务端定位尝试，
+   服务端可忽略未知字段。
+7. **`RequireWorkUrl` 来源（已对齐）**：`TASK_ASSIGN` 已带 `requireWorkUrl`（取自 `TaskTypeConfig.RequireWorkUrl` 快照），
+   客户端优先用它；字段缺失时仍按 `TaskType ∈ {100,110,120}` 推断。
+8. **`ctx.media.fetch(ref)` 的匹配依据（已对齐）**：附录 B.1 的 `mediaList` 只有 `mediaId`/`sha256`/`sizeBytes`/`mime`，
+   没有 URL。`ref` 按「等于 `sha256`（64 位十六进制，忽略大小写）→ 等于 `mediaId` 文本 → 以 `/<mediaId>` 结尾」
+   顺序匹配清单项（§7.4）；未命中回 `MEDIA_NOT_READY`。脚本不要拼 URL。
 
 ## 编译时可能遇到的坑
 

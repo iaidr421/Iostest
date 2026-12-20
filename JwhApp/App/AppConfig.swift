@@ -48,4 +48,53 @@ enum AppConfig {
 
     /// 心跳周期默认值，可被 HELLO_OK.heartbeatMs 覆盖。
     static let defaultHeartbeatMs = ProtocolConstants.heartbeatIntervalMs
+
+    // MARK: - 任务执行（方案 §7.5）
+
+    /// 等待 `TASK_ACCEPT_OK` 的超时；超时后用同一 `attemptId` 重发（方案 §5.3）。
+    static let acceptOkTimeout: TimeInterval = 10
+
+    /// `TASK_ACCEPT` 重发次数上限（超过即放弃本单元并重新 `TASK_PULL`）。
+    static let acceptRetryCount = 2
+
+    /// 等待 `RESULT_ACK` 的超时；超时则本地排队重发（方案 §7.5 第 8 步）。
+    static let resultAckTimeout: TimeInterval = 15
+
+    /// `TASK_RESULT` 就地重试次数上限，超过后转入待重发队列（重连后补发）。
+    static let maxResultRetries = 4
+
+    /// 单元结束、上报结果之后再次 `TASK_PULL` 的延迟。
+    static let pullRetryDelay: TimeInterval = 3
+
+    /// 失败证据里的日志范围：本次执行前 N 分钟（方案 §7.5 第 7 步）。
+    static let evidenceLogWindowMinutes = 10
+
+    /// 失败截图 JPEG 质量（方案 §5.2.2：统一 q80）。
+    static let evidenceJPEGQuality: CGFloat = 0.8
+
+    /// 单件证据上传的总超时（含 MEDIA_BEGIN/分片/MEDIA_END）。
+    static let evidenceUploadTimeout: TimeInterval = 90
+
+    /// 证据上传失败后转入待补传队列，保留天数（超期清理）。
+    static let evidencePendingTTLDays = 7
+
+    /// 待补传队列的后台重试间隔（秒）。
+    static let evidenceRetryInterval: TimeInterval = 300
+
+    // MARK: - 素材与脚本下载（方案 §5.2.2、§5.3）
+
+    /// `MEDIA_PULL` 等待服务端 ACK / `MEDIA_PUSH` 的超时。
+    static let mediaPullAckTimeout: TimeInterval = 15
+
+    /// 单次素材传输（从 `MEDIA_PUSH` 到 `MEDIA_END`）的超时；超时保留已落盘分片以便续传。
+    static let mediaTransferTimeout: TimeInterval = 120
+
+    /// 等待服务端推送脚本包（`MEDIA_PUSH purpose=script`）的超时。
+    static let scriptSyncTimeout: TimeInterval = 120
+
+    /// 素材缓存保留天数（方案 §8「MediaStore：TTL 7 天」）。
+    static let mediaCacheTTLDays = 7
+
+    /// 素材缓存总容量上限（方案 §8「总 2 GB」）。
+    static let mediaCacheLimitBytes: Int64 = 2 * 1024 * 1024 * 1024
 }

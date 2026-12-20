@@ -15,7 +15,7 @@ struct WebViewShell: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let userContentController = WKUserContentController()
-        userContentController.add(context.coordinator, name: NativeBridge.handlerName)
+        userContentController.add(bridge, name: NativeBridge.handlerName)
         userContentController.addUserScript(WKUserScript(
             source: NativeBridge.bootstrapScript,
             injectionTime: .atDocumentStart,

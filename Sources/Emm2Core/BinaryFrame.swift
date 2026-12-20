@@ -5,9 +5,8 @@ import Foundation
 /// 头字段：magic 4 / ver 1 / flags 1 / headerLen 2 / transferId 16 / chunkIndex 4 / chunkCount 4，
 /// 除 transferId 外多字节字段均为小端。
 ///
-/// 待确认（与 E5 服务端二进制通道对齐时定稿）：transferId 的 16 字节取 GUID 的哪种排布，
-/// 这里按 RFC 4122（UUID 大端）实现；.NET `Guid.ToByteArray()` 对前三段是小端，
-/// 若服务端用 `Guid.ToByteArray()` 需改为同款排布，否则只在跨端联调时表现为 transferId 不匹配。
+/// `transferId` 的 16 字节按方案 §5.2.2 的强制口径取 **RFC 4122 大端**（与 UUID 字符串逐字节对应），
+/// 禁止使用 .NET `Guid.ToByteArray()` 的小端混合序；两端都必须显式转换。
 public struct BinaryFrame: Equatable {
     public static let headerLength = 32
     public static let magic: [UInt8] = [0x45, 0x32, 0x42, 0x31]
