@@ -34,6 +34,14 @@ enum AppConfig {
         "版本 \(appVersionShort) (Build \(appBuild))"
     }
 
+    // MARK: - 仅调试
+
+    /// **仅调试**：登录页（`Resources/WebPages/login.html`）预填的调试账号，两处数值保持一致。
+    ///
+    /// 服务端当前不校验口令，账号只按用户名解析；这里仅供本地联调与真机自测，
+    /// 不要把正式账号写进常量，也不要在登录业务流程（`AuthService`/`NativeBridge`）里默认使用它。
+    static let debugLogin = (loginName: "dev-login-01", password: "dev123456")
+
     /// 客户端页面接口基地址（方案 §8.1：独立公网 HTTPS 端口 `10180`），与页面同源。
     /// 为 nil 时页面走内置文件，`webToken` 与公告/余额接口不联网。
     static var webAPIBaseURL: URL? {
