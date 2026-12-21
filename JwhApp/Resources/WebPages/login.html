@@ -55,8 +55,8 @@
     </form>
 
     <div class="login-foot">
-      <!-- 版本号与工程 MARKETING_VERSION / CURRENT_PROJECT_VERSION 保持一致；桥接暂不下发版本字段。 -->
-      <span class="version" id="version">版本 0.1.1 (Build 2)</span>
+      <!-- 版本号由原生下发（getAppInfo/getSession），页面不再写死。 -->
+      <span class="version" id="version"></span>
     </div>
   </div>
 
@@ -70,7 +70,20 @@
       var submit = document.getElementById('submit');
       var toggle = document.getElementById('pwToggle');
 
+      var versionEl = document.getElementById('version');
+
       function showError(text) { errorEl.textContent = text || ''; }
+
+      // 版本号由原生下发，原生不可用时不显示（避免把版本写死在页面里）。
+      if (window.Emm2Native && typeof window.Emm2Native.invoke === 'function') {
+        window.Emm2Native.invoke('getAppInfo', {}).then(function (info) {
+          if (info && info.appVersionText) {
+            versionEl.textContent = info.appVersionText;
+          } else if (info && info.appVersion) {
+            versionEl.textContent = '版本 ' + info.appVersion + ' (Build ' + (info.appBuild || '0') + ')';
+          }
+        }).catch(function () {});
+      }
 
       toggle.addEventListener('click', function () {
         var hidden = pwInput.type === 'password';

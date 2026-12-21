@@ -4,7 +4,7 @@ import Foundation
 ///
 /// - 按天滚动：`Logs/yyyy-MM-dd.log`；
 /// - 只保留 3 天，每天 03:00 清理；
-/// - 成功默认不上报；任务失败时打包「执行前 10 分钟至当前」的日志（上报流程留待 P5 二进制通道）。
+/// - 成功默认不上报；任务失败时导出「执行前 10 分钟至当前」的日志文本（上报流程留待 P5 二进制通道）。
 final class ClientLogger {
     enum Level: String, Equatable, Comparable {
         case debug = "D"

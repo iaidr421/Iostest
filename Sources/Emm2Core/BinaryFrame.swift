@@ -1,6 +1,6 @@
 import Foundation
 
-/// 二进制帧（方案 §5.2.2）：32 字节头 + 分片负载，承载截图、控件树、日志包、脚本包。
+/// 二进制帧（方案 §5.2.2）：32 字节头 + 分片负载，承载截图、控件树、日志文本、脚本包。
 ///
 /// 头字段：magic 4 / ver 1 / flags 1 / headerLen 2 / transferId 16 / chunkIndex 4 / chunkCount 4，
 /// 除 transferId 外多字节字段均为小端。
@@ -86,7 +86,7 @@ public struct BinaryFrame: Equatable {
         )
     }
 
-    /// 把一段文件数据切成帧（供上报日志包 / 证据时使用）。
+    /// 把一段文件数据切成帧（供上报日志文本 / 证据时使用）。
     public static func slice(
         _ data: Data,
         transferId: UUID,

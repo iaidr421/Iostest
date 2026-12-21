@@ -60,7 +60,7 @@
 - [ ] `RESULT_ACK` 不回：客户端按 2/4/8/16 秒退避重发 4 次，之后进待重发队列，重连后补发。
 - [ ] 重复下发同一 `taskId + attemptId` 不会执行两次（日志「忽略重复下发的单元」）。
 - [ ] `TASK_CANCEL` 中断执行：回 `TASK_CANCEL_ACK`，且**不**再补发 `TASK_RESULT`。
-- [ ] 失败证据：截图是 JPEG（不是 PNG），控件树是 WDA `/source` 的 XML，日志包覆盖执行前 10 分钟。
+- [ ] 失败证据：截图是 JPEG（不是 PNG），控件树是 WDA `/source` 的 XML，日志文本覆盖执行前 10 分钟。
 - [ ] `SCRIPT_SYNC` 本地命中：收到 S→C `SCRIPT_SYNC` 后直接回 `SCRIPT_ACK{ok=true}`，不再发起下载。
 - [ ] `SCRIPT_SYNC` 本地缺失：客户端发 C→S `SCRIPT_SYNC`（`scriptVersionId`/`scriptCode`/`packageSha256`）按需拉取；服务端回 S→C `SCRIPT_SYNC` 后用 `MEDIA_PUSH(purpose=script)` 推包，脚本落 `Documents/Scripts/<versionId>/main.js`，并回一次 `SCRIPT_ACK{ok=true, verified=true}`。
 - [ ] 同类型只留一个版本：连续同步两个 `scriptCode` 相同、版本不同的脚本，`Documents/Scripts/` 只剩新版本目录，`index.json` 只保留一条。

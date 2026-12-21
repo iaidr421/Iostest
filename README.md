@@ -96,9 +96,9 @@ swift test
 | 页面事件 | `sessionChanged` / `taskStateChanged` / `noticeUpdated` / `balanceUpdated` |
 | WDA | `WdaClient`：`/status`、`/session`、launch/activate/source/screenshot/tap/swipe/keys/getPasteboard；`ctx.app.openUrl` 另用 `/wda/activeAppInfo` 校验前台已切走 |
 | 脚本引擎 | JavaScriptCore 独立串行队列；`ctx` 全量方法签名按 §7.4 注入，步数上限、取消检查 |
-| 任务主线 | `TASK_PULL`/`TASK_ASSIGN` → 校验（WDA / 脚本缓存 / `runs ≤ 120`）→ `TASK_ACCEPT` + `TASK_ACCEPT_OK`（未收到就同 `attemptId` 重发，最多 2 次）→ 执行 → `TASK_RESULT` → `RESULT_ACK`（未确认就地退避重发 4 次，再进重连补发队列）→ 清理 → 再拉一条；「已开始且空闲」时另有 5 秒固定间隔的 `TASK_PULL` 兜底轮询（拿到单元或停止任务即停） |
+| 任务主线 | `TASK_PULL`/`TASK_ASSIGN` → 校验（WDA / 脚本缓存 / `runs ≤ 120`）→ `TASK_ACCEPT` + `TASK_ACCEPT_OK`（未收到就同 `attemptId` 重发，最多 2 次）→ 执行 → `TASK_RESULT` → `RESULT_ACK`（未确认就地退避重发 4 次，再进重连补发队列）→ 清理 → 再拉一条；「已开始且空闲」时另有 `TASK_PULL` 兜底轮询：基准 5 秒、空轮指数退避至 60 秒上限（拿到单元或停止任务即停） |
 | 成功结果 | 只报完成状态：`plannedRuns`/`completedRuns`（宿主计数，`completeRun()` 幂等封顶）、`workUrl`（发布类 `TaskType 100/110/120` 必填）、`phase=finished`、`metrics`；`completedRuns = 0` 或发布类缺 `workUrl` 一律按 `RESULT_INVALID` |
-| 失败结果 | 自动采集失败截图（WDA `/screenshot` → JPEG q80）+ 控件树（`/source`）+ 执行前 10 分钟日志包，经 `MEDIA_BEGIN/END` 上传后带 `evidence` 与 `evidenceMediaIds` 上报；采集/上传失败只写 `metrics.evidenceIssues`，**不覆盖业务失败码** |
+| 失败结果 | 自动采集失败截图（WDA `/screenshot` → JPEG q80）+ 控件树（`/source`）+ 执行前 10 分钟日志文本，经 `MEDIA_BEGIN/END` 上传后带 `evidence` 与 `evidenceMediaIds` 上报；采集/上传失败只写 `metrics.evidenceIssues`，**不覆盖业务失败码** |
 | 超时与取消 | 单元超时（`timeoutSec`，缺省 `runs × 60 + 180`）由宿主强杀并报 `TASK_TIMEOUT`；`TASK_CANCEL` 只回 `TASK_CANCEL_ACK`（终态归服务端），本端「停止任务」发 `TASK_STOP` 不重复报结果 |
 | 失败码 | `FailureCodes` 按 §7.7.1 分「脚本可上报」与「宿主专用」两组，脚本传入宿主专用码或自由文本一律降级为 `SCRIPT_ERROR` |
 | 脚本同步 | `SCRIPT_SYNC` 为双向指令（§5.3、附录 B.11）：客户端缺脚本时主动发 `SCRIPT_SYNC`（C→S，`scriptVersionId`/`scriptCode`/`packageSha256`）按需拉取，服务端回 `SCRIPT_SYNC`（S→C，带 `transferId`/`chunkSize`）后以 `MEDIA_PUSH(purpose=script)` 推脚本包；本地已有时收到 S→C 通知直接回 `SCRIPT_ACK{ok=true}`。SHA256 校验后落 `Documents/Scripts/<versionId>/`，**按 `scriptCode`（缺省按 `taskType`）只保留一个版本**并删除旧目录；`HELLO.scripts` 上报已装清单 |
@@ -107,19 +107,25 @@ swift test
 | 证据降级 | 证据上传失败的文件**不删除**，转存 `Documents/PendingEvidence/<taskId>-<attemptId>/`（`manifest.json` 记用途/mime/次数）；重连立即补传、之后每 5 分钟重试，补齐或 7 天后清理；`TASK_RESULT` 不因证据失败阻塞，业务失败码不被覆盖 |
 | 画中画 | `AVPictureInPictureController` + `AVSampleBufferDisplayLayer` 每秒一帧合成帧 |
 | 保活 | 静音音频（`UIBackgroundModes: audio`） |
+| 控件定位 | `ctx.ui.find/exists/waitFor/tap/type`：先用 WDA 元素接口（`accessibility id`/`name`/`predicate string`/`class chain`/`xpath`），失败回落到原生解析 `/source` 控件树；`tap` 在控件 frame 内缩 5% 随机取点，`point` 选择器兜底；元素句柄提供 `exists()/text()/tap()`，页面切换后 `exists()` 返回 false 需重新查 |
+| 账号状态上报 | `ctx.account.report({platform, accountName, accountRef, loginStatus})` → 本地快照（`Documents/Accounts/accounts.json`）→ 变化时 2 秒合并发 `ACCOUNT_STATE`，每次 `HELLO_OK` 后补发最近一次快照，退出登录清空 |
+| webToken | 登录/建连后原生用 `deviceSecret` 对 `EMM2-WEBTOKEN|deviceId|ts|nonce` 做 HMAC-SHA256，`POST /api/v1/web-token` 换取（10 分钟），剩余 <3 分钟 `POST /api/v1/web-token/refresh` 滑动续期并推 `sessionChanged`；令牌只在内存，退出登录即清空 |
+| 公告 | `GET /api/v1/notices`（`Authorization: Bearer <webToken>`）；已读明细只在客户端本地（`Documents/Notices/read.json`）记录，页面「全部已读」调 `markNoticesRead` 回写原生，原生落盘后推 `noticeUpdated`；心跳 `hasPending` 也会触发刷新 |
+| 今日累计时长 | `DailyRunTracker`：任务运行期间累计，按 `Asia/Shanghai` 业务日切分，落 `Documents/Stats/daily-run.json`；`getDeviceStatus`/`taskStateChanged` 下发 `todayRunSeconds`，任务页展示并本地每秒自增 |
+| 页内跳转 | 桥接 `switchTab({tab})` 切原生标签页（任务页铃铛→公告、快捷入口→提现/客服），`AppState.selectedTab` 驱动 `TabView` |
+| 版本号 | 不写死：`getSession`/`getAppInfo` 下发 `appVersion`/`appBuild`/`appVersionText`（来自 Info.plist 的 `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`），登录页与任务页均由此渲染 |
 
 ## 占位（**没有真正实现，按原样不能上线**）
 
 | 位置 | 现状 |
 |---|---|
 | 第三方账号校验 | `StubThirdPartyAuthProvider`：不发网络请求，按登录名派生 `externalSubAccountId` |
-| 脚本包格式 | 客户端把脚本包正文按 **UTF-8 的 `main.js` 文本**落盘；若服务端实际下发 zip/目录包，需要补解包（本工程未引入压缩库）。本地联调仍可放 `Documents/Scripts/dev-override.js`（代码里有明确告警日志） |
+| 脚本包格式 | 支持 **zip 包**（`ZipArchive` 原生解包，仅 store/deflate，≤2 MB、≤50 个文件，拒绝 `..`/绝对路径/符号链接）；按 `manifest.json` 的 `entry`（缺省 `main.js`）取入口，`platform` 必须是 `ios`，`minAppVersion` 高于当前版本拒装；求值时「其余 `.js`（库）在前、入口最后」在同一 JSContext 执行，入口若导出 `run(ctx)` 则由宿主调用一次。非 zip 的正文仍按 UTF-8 `main.js` 落盘；本地联调可用 `Documents/Scripts/dev-override.js`（有明确告警日志） |
 | 证据上传的服务端侧 | 客户端 `MEDIA_*` 上传与降级队列均已实现，但服务端 `MEDIA_*` 处理器尚未实现，实际会走到 `EVIDENCE_UPLOAD_FAILED` 并进入待补传队列 |
-| 控件定位 | `ctx.ui.find/exists/waitFor/tap/type/pickFromAlbum` 返回占位失败（未做控件树原生解析） |
-| webToken | `sessionJSON` 里固定 `null`，服务端换取接口未提供；页面不得据此做权限判断 |
-| 余额/公告/提现/客服 | 页面只做静态展示与占位提示，未接 `/api/v1/*` |
+| 余额/提现/客服 | 页面仍只做静态展示与占位提示，未接 `/api/v1/*`（公告已接，见上表） |
+| 相册多选 | `ctx.ui.pickFromAlbum` 仍是占位（需要系统相册选择器的原生自动化，未做） |
 | PiP 远端开关 | `client.pip.enabled` 在服务端 `HELLO_OK` 中还没有字段，目前只用本地缓存值 |
-| 远程日志调取 | `CLIENT_LOG_FETCH` 只落本地文件并回 `CLIENT_LOG_RESULT`，日志包上传未接通 |
+| 远程日志调取 | `CLIENT_LOG_FETCH` 只落本地文件并回 `CLIENT_LOG_RESULT`，日志文本上传未接通 |
 | 画中画/保活 | 代码路径完整但**未在真机验证**；模拟器基本不支持 PiP |
 | 纯 JS 死循环 | JavaScriptCore 无可中断接口，死循环时取消不生效，只能放弃上下文（方案 §7.5 已说明的有损兜底） |
 
@@ -135,8 +141,9 @@ swift test
 3. **`CACHED` 回执形态（已对齐）**：命中本地缓存时**只回**
    `MEDIA_READY{transferId, accept=false, code=CACHED, offset=sizeBytes}`，服务端收到即停止发送；
    **不再回 `MEDIA_RESULT`**（该帧只用于 `MEDIA_END` 之后的校验结果）。报文见附录 B.10。
-4. **脚本包正文格式与 `PackageSha256` 口径**：按 UTF-8 `main.js` 处理，并且要求 `SCRIPT_SYNC.PackageSha256`
-   **等于实际推送字节的 SHA256**（与 `MEDIA_END.sha256` 一致）；若实际是 zip 包，需要补解包并重新定义比对对象。
+4. **脚本包正文格式与 `PackageSha256` 口径**：客户端已支持 zip 包（`manifest.json` + `entry` + 库文件）与历史单文件 UTF-8 正文；
+   两种情况都要求 `SCRIPT_SYNC.PackageSha256` **等于实际推送字节的 SHA256**（与 `MEDIA_END.sha256` 一致），
+   客户端把它写进 `package.sha256` 旁证并在每次执行前比对。
 5. **`MEDIA_*` 超限/未知传输的错误码（已对齐）**：文件超过用途上限回 `MEDIA_READY{accept=false, code=MEDIA_TOO_LARGE}`
    （§5.10 新增 `MEDIA_TOO_LARGE`）；未知 `transferId`/无等待者回 `MEDIA_READY{accept=false, code=BAD_REQUEST}`；
    本地写入失败回 `INTERNAL_ERROR`。拒绝传输一律只回一帧 `MEDIA_READY`，不再补 `MEDIA_RESULT`。

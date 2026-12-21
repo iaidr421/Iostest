@@ -15,6 +15,7 @@
         <div class="dev" id="deviceLineWrap">
           <span class="live"></span>
           <span id="deviceLine">连接状态 -</span>
+          <span id="verLine" style="margin-left:8px;opacity:.6"></span>
         </div>
       </div>
       <button class="icon-btn bell" id="bellBtn" aria-label="公告">
@@ -40,6 +41,7 @@
       <p class="hero-summary">
         <span id="summary">空闲</span>
         <span id="runDur" class="dur" hidden>· 本次运行 <span id="runClock">00:00:00</span></span>
+        <span class="dur">· 今日累计 <span id="todayDur">00:00:00</span></span>
       </p>
       <div class="hero-actions">
         <button class="btn btn-primary" id="startBtn">开始任务</button>
@@ -115,6 +117,8 @@
       var summaryEl = document.getElementById('summary');
       var runDur = document.getElementById('runDur');
       var runClock = document.getElementById('runClock');
+      var todayDur = document.getElementById('todayDur');
+      var verLine = document.getElementById('verLine');
       var startBtn = document.getElementById('startBtn');
       var stopBtn = document.getElementById('stopBtn');
       var homeNotices = document.getElementById('homeNotices');
@@ -128,6 +132,9 @@
       var running = false;
       var runSeconds = 0;
       var runTimer = null;
+      /* 今日累计时长：原生下发 todayRunSeconds（业务日累计），运行中本地每秒自增。 */
+      var todaySeconds = 0;
+      var todayBaseAt = 0;
       var toastTimer = null;
       var noticeItems = [];
 
@@ -208,11 +215,38 @@
         }
       }
 
+      function renderToday() {
+        var extra = running && todayBaseAt ? Math.max(0, Math.floor((Date.now() - todayBaseAt) / 1000)) : 0;
+        todayDur.textContent = clockText(todaySeconds + extra);
+      }
+
+      function applyToday(seconds) {
+        todaySeconds = Math.max(0, Number(seconds) || 0);
+        todayBaseAt = running ? Date.now() : 0;
+        renderToday();
+      }
+
+      function startTodayTick() {
+        setInterval(renderToday, 1000);
+      }
+
       function applyTask(payload) {
         if (!payload) { return; }
         if (typeof payload.running === 'boolean') {
-          if (payload.running && !running) { runSeconds = 0; }
+          if (payload.running && !running) {
+            runSeconds = 0;
+            todayBaseAt = Date.now();
+          }
+          if (!payload.running && running) {
+            // 停止瞬间把本地未上报的一段并入，避免等一下次下发前少算。
+            todaySeconds += Math.max(0, Math.floor((Date.now() - todayBaseAt) / 1000));
+            todayBaseAt = 0;
+          }
           running = payload.running;
+        }
+        if (typeof payload.todayRunSeconds === 'number') {
+          todaySeconds = Math.max(0, payload.todayRunSeconds);
+          todayBaseAt = running ? Date.now() : 0;
         }
         if (typeof payload.completedRunsToday === 'number') {
           todayCount.textContent = String(payload.completedRunsToday);
@@ -225,6 +259,7 @@
         }
         renderTaskState();
         syncRunTimer();
+        renderToday();
       }
 
       function renderDeviceLine() {
@@ -243,11 +278,28 @@
         deviceNoText = session.deviceNo || '';
         renderDeviceLine();
 
+        // 版本号由原生下发（不写死），见 bridge getSession/getAppInfo。
+        if (session.appVersion) {
+          verLine.textContent = 'v' + session.appVersion + (session.appBuild ? '(' + session.appBuild + ')' : '');
+        }
+
         if (typeof session.taskRunning === 'boolean' && !running) {
           running = session.taskRunning;
+          todayBaseAt = running ? Date.now() : 0;
           renderTaskState();
           syncRunTimer();
+          renderToday();
         }
+      }
+
+      /* ---------- 页内跳转（切原生标签页） ---------- */
+
+      function switchTab(tab) {
+        if (!window.Emm2Native || typeof window.Emm2Native.invoke !== 'function') { return false; }
+        window.Emm2Native.invoke('switchTab', { tab: tab }).catch(function () {
+          toast('请使用底部标签切换');
+        });
+        return true;
       }
 
       /* ---------- 公告 ---------- */
@@ -340,6 +392,7 @@
       }
 
       function focusNotices() {
+        if (switchTab('notice')) { return; }
         if (!noticeItems.length) {
           toast('暂无公告');
           return;
@@ -366,10 +419,10 @@
       document.getElementById('moreNotice').addEventListener('click', focusNotices);
       document.getElementById('quickNotice').addEventListener('click', focusNotices);
       document.getElementById('quickWithdraw').addEventListener('click', function () {
-        toast('请使用底部「提现」标签');
+        if (!switchTab('withdraw')) { toast('请使用底部「提现」标签'); }
       });
       document.getElementById('quickSupport').addEventListener('click', function () {
-        toast('请使用底部「客服」标签');
+        if (!switchTab('support')) { toast('请使用底部「客服」标签'); }
       });
 
       startBtn.addEventListener('click', function () {
@@ -430,13 +483,24 @@
         window.Emm2Native.on('taskStateChanged', applyTask);
         window.Emm2Native.on('noticeUpdated', applyNotice);
         window.Emm2Native.invoke('getSession', {}).then(applySession).catch(function () {});
+        window.Emm2Native.invoke('getNotices', {}).then(applyNotice).catch(function () {});
         window.Emm2Native.invoke('getDeviceStatus', {}).then(function (status) {
           if (!status) { return; }
           if (status.taskSummary) { summaryEl.textContent = status.taskSummary; }
           if (typeof status.taskRunning === 'boolean' && !running) {
             running = status.taskRunning;
+            todayBaseAt = running ? Date.now() : 0;
             renderTaskState();
             syncRunTimer();
+          }
+          if (typeof status.completedRunsToday === 'number') {
+            todayCount.textContent = String(status.completedRunsToday);
+          }
+          if (typeof status.todayRunSeconds === 'number') {
+            applyToday(status.todayRunSeconds);
+          }
+          if (status.appVersion) {
+            verLine.textContent = 'v' + status.appVersion + (status.appBuild ? '(' + status.appBuild + ')' : '');
           }
           if (status.connection) {
             connectionText = status.connection;
@@ -447,6 +511,8 @@
 
       renderTaskState();
       renderHomeNotices();
+      renderToday();
+      startTodayTick();
     })();
   </script>
 </body>

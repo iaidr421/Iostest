@@ -16,6 +16,10 @@ final class AppEnvironment {
     let socket: SocketClient
     let auth: AuthService
     let tasks: TaskCoordinator
+    let accounts: AccountStateReporter
+    let dailyRun: DailyRunTracker
+    let webToken: WebTokenService
+    let notices: NoticeService
     let bridge = NativeBridge()
     let pip = PiPWindowController()
     let keepAlive = SilentAudioKeepAlive()
@@ -32,7 +36,20 @@ final class AppEnvironment {
         wda = WdaClient(logger: logger)
         socket = SocketClient(logger: logger, secureStore: secureStore, device: device, wda: wda)
         auth = AuthService(logger: logger, secureStore: secureStore, device: device, socket: socket, wda: wda)
-        tasks = TaskCoordinator(socket: socket, logger: logger, wda: wda, state: state, secureStore: secureStore, device: device)
+        accounts = AccountStateReporter(socket: socket, logger: logger, secureStore: secureStore)
+        dailyRun = DailyRunTracker(logger: logger)
+        webToken = WebTokenService(logger: logger, secureStore: secureStore)
+        notices = NoticeService(logger: logger, tokenService: webToken, secureStore: secureStore)
+        tasks = TaskCoordinator(
+            socket: socket,
+            logger: logger,
+            wda: wda,
+            state: state,
+            secureStore: secureStore,
+            device: device,
+            accounts: accounts,
+            dailyRun: dailyRun
+        )
 
         bridge.environment = self
         wire()
@@ -69,7 +86,12 @@ final class AppEnvironment {
         stopPictureInPicture()
         auth.logout()
         tasks.stopTask(reason: "LOGOUT")
+        dailyRun.stop()
+        webToken.stop()
+        notices.clear()
+        accounts.clear()
         state.isLoggedIn = false
+        state.noticeUnread = 0
         state.connectionStatus = SocketClient.State.idle.displayName
         bridge.emitSessionChanged()
     }
@@ -84,10 +106,13 @@ final class AppEnvironment {
             "userName": .optional(secureStore.userName),
             "userNo": .optional(secureStore.userNo),
             "deviceNo": .optional(secureStore.deviceNo),
-            // webToken：方案要求登录后由原生换取、绑定 deviceId + 当前会话、10 分钟有效。
-            // 占位：服务端尚未提供换取接口，这里固定返回 null，页面不得据此做权限判断。
-            "webToken": .null,
-            "webTokenExpireAt": .null,
+            // webToken：登录后由原生换取（deviceId + deviceSecret 签名），10 分钟有效、<3 分钟自动续期。
+            "webToken": .optional(webToken.currentToken),
+            "webTokenExpireAt": .optional(webToken.currentExpireAtMilliseconds),
+            // 版本号由原生下发，页面不写死（AppConfig 从 Info.plist 读 MARKETING_VERSION / CURRENT_PROJECT_VERSION）。
+            "appVersion": .string(AppConfig.appVersionShort),
+            "appBuild": .string(AppConfig.appBuild),
+            "appVersionText": .string(AppConfig.appVersionText),
             "connection": .string(state.connectionStatus),
             "taskRunning": .bool(state.taskRunning)
         ])
@@ -109,7 +134,13 @@ final class AppEnvironment {
             "freeDiskMB": .int(Int64(device.freeDiskMB)),
             "taskRunning": .bool(state.taskRunning),
             "taskSummary": .string(state.taskSummary),
-            "pipEnabled": .bool(state.pipEnabled)
+            "pipEnabled": .bool(state.pipEnabled),
+            "completedRunsToday": .int(Int64(tasks.completedRunsToday)),
+            // 任务页「今日累计时长」：本机任务运行累计秒数（Asia/Shanghai 业务日）。
+            "todayRunSeconds": .int(Int64(dailyRun.todaySeconds)),
+            "appVersion": .string(AppConfig.appVersionShort),
+            "appBuild": .string(AppConfig.appBuild),
+            "appVersionText": .string(AppConfig.appVersionText)
         ])
     }
 
@@ -156,7 +187,10 @@ final class AppEnvironment {
         socket.onHeartbeatAck = { [weak self] envelope in
             guard let self = self else { return }
             if envelope.body["hasPending"]?.boolValue == true {
-                self.bridge.emitNoticeUpdated()
+                // 方案 §8.1：心跳 hasPending 触发原生刷新公告/余额，再推事件给页面。
+                self.notices.refresh { _ in
+                    self.bridge.emitNoticeUpdated()
+                }
                 self.bridge.emitBalanceUpdated()
             }
         }
@@ -184,6 +218,17 @@ final class AppEnvironment {
             guard let self = self else { return }
             self.state.lastMessage = "浮窗已关闭，任务照常继续"
         }
+
+        // 公告未读数：页面角标与 noticeUpdated 事件共用。
+        notices.onChange = { [weak self] unread in
+            guard let self = self else { return }
+            self.state.noticeUnread = unread
+        }
+
+        // webToken 换取/续期成功后推 sessionChanged，页面无感刷新令牌。
+        webToken.onTokenChanged = { [weak self] in
+            self?.bridge.emitSessionChanged()
+        }
     }
 
     private func handleHelloOk() {
@@ -194,6 +239,17 @@ final class AppEnvironment {
 
         // 重连后补发未确认的 TASK_RESULT 并重新拉取（方案 §5.6.2）。
         tasks.handleReconnected()
+
+        // 账号登录态：重连后把最近一次 ACCOUNT_STATE 快照补发一次（方案 §5.3）。
+        accounts.resendAfterHello()
+
+        // 页面短期令牌：建连后换取，之后按有效期自动续期（方案 §8.1）。
+        webToken.start()
+
+        // 公告角标随建连刷新一次（页面进入时还会各自拉一次）。
+        notices.refresh { _ in
+            self.bridge.emitNoticeUpdated()
+        }
 
         // WDA 探测随建连刷新一次（方案 §8.6：建连后 / 每次心跳轻量探测）。
         wda.probeStatus { [weak self] status in

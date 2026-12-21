@@ -4,7 +4,7 @@ import Foundation
 ///
 /// 时序固定为 `MEDIA_BEGIN` → 分片二进制帧 → `MEDIA_END` → `MEDIA_RESULT`：
 /// 分片先落服务端暂存目录再由其转存 OBS，客户端只拿 `transferId`（与回填的 `mediaId`）。
-/// 失败路径的「失败截图 + 控件树 + 日志包」都走这里。
+/// 失败路径的「失败截图 + 控件树 + 日志文本」都走这里。
 final class MediaUploader {
     struct Receipt: Equatable {
         var transferId: String
@@ -27,7 +27,7 @@ final class MediaUploader {
         self.logger = logger
     }
 
-    /// 单文件上限（方案 §5.2.2）：截图 10 MB、控件树 5 MB、日志包 10 MB、脚本包 2 MB、素材 20 MB。
+    /// 单文件上限（方案 §5.2.2）：截图 10 MB、控件树 5 MB、日志文本 10 MB、脚本包 2 MB、素材 20 MB。
     static func sizeLimit(purpose: String) -> Int {
         switch purpose {
         case "evidence":

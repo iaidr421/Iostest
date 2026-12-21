@@ -179,6 +179,20 @@
         readIds[itemKey(item, index)] = true;
         if (unreadCount > 0) { unreadCount -= 1; }
         renderList();
+        // 单条已读回写原生（原生持久化已读明细，服务端只累计 readCount）。
+        if (item.id !== undefined && item.id !== null) {
+          pushReadToNative([String(item.id)]);
+        }
+      }
+
+      /// 「全部已读」回写原生：原生落盘后回推 noticeUpdated。
+      function pushReadToNative(ids) {
+        if (!window.Emm2Native || typeof window.Emm2Native.invoke !== 'function') { return; }
+        window.Emm2Native.invoke('markNoticesRead', { all: !ids.length, ids: ids })
+          .then(function (payload) {
+            if (payload) { applyNotice(payload); }
+          })
+          .catch(function () {});
       }
 
       function renderArticle(text) {
@@ -275,10 +289,12 @@
         unreadCount = 0;
         renderList();
         toast('已全部标为已读');
+        pushReadToNative([]);
       });
 
       if (window.Emm2Native && typeof window.Emm2Native.on === 'function') {
         window.Emm2Native.on('noticeUpdated', applyNotice);
+        window.Emm2Native.invoke('getNotices', {}).then(applyNotice).catch(function () {});
       }
 
       renderList();

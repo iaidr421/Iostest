@@ -26,8 +26,11 @@ final class AppState: ObservableObject {
     @Published var pipEnabled = AppConfig.defaultPiPEnabled
     @Published var pipFallbackVisible = false
 
-    /// 公告未读数，由心跳 hasPending 触发刷新。
+    /// 公告未读数，由心跳 hasPending 与页面「全部已读」回写触发刷新。
     @Published var noticeUnread = 0
+
+    /// 当前选中的标签页（页面可通过 `switchTab` 桥接方法切换，方案 §8.1「页内跳转」）。
+    @Published var selectedTab: WebPage = .task
 
     /// 最近一条给用户看的提示（错误或成功）。
     @Published var lastMessage = ""

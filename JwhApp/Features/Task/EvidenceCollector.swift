@@ -6,7 +6,7 @@ import UIKit
 /// 失败瞬间由原生层强制采集，脚本无需主动截图：
 /// - 失败截图：WDA `/screenshot` → **JPEG q80**（方案 §5.2.2：不保留原始 PNG）；
 /// - 控件树：WDA `/source` 的 XML；
-/// - 日志包：本次执行开始前 10 分钟到当前的客户端日志（方案 §7.5 第 7 步）。
+/// - 日志文本：本次执行开始前 10 分钟到当前的客户端日志（方案 §7.5 第 7 步）。
 ///
 /// 降级路径（本轮补齐）：
 /// 1. 上传失败的证据**不移除**，转入 `Documents/PendingEvidence/<taskId>-<attemptId>/`
@@ -175,7 +175,7 @@ final class EvidenceCollector {
                     evidence.logTransferId = receipt.transferId
                     evidence.logMediaId = receipt.mediaId
                 case .failure(let error):
-                    noteFailure(error, url: url, purpose: "log", mime: "text/plain", label: "日志包")
+                    noteFailure(error, url: url, purpose: "log", mime: "text/plain", label: "日志文本")
                 }
             }
 

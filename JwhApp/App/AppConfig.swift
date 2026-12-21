@@ -16,10 +16,28 @@ enum AppConfig {
 
     /// 当前 App 版本（随构建号写入 Info.plist）。
     static var appVersion: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-        let build = info?["CFBundleVersion"] as? String ?? "0"
-        return "\(version)(\(build))"
+        "\(appVersionShort)(\(appBuild))"
+    }
+
+    /// 语义化版本号（`CFBundleShortVersionString`）：脚本 `manifest.minAppVersion` 比对用。
+    static var appVersionShort: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+
+    /// 构建号（`CFBundleVersion`）。
+    static var appBuild: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    }
+
+    /// 页面展示用版本文案（页面不写死版本号，统一由 `getSession/getAppInfo` 下发）。
+    static var appVersionText: String {
+        "版本 \(appVersionShort) (Build \(appBuild))"
+    }
+
+    /// 客户端页面接口基地址（方案 §8.1：独立公网 HTTPS 端口 `10180`），与页面同源。
+    /// 为 nil 时页面走内置文件，`webToken` 与公告/余额接口不联网。
+    static var webAPIBaseURL: URL? {
+        webBaseURL
     }
 
     /// 协议版本，写入信封 v 与 HELLO body.protocolVersion。
@@ -66,8 +84,11 @@ enum AppConfig {
     /// 单元结束、上报结果之后再次 `TASK_PULL` 的延迟。
     static let pullRetryDelay: TimeInterval = 3
 
-    /// 「已开始且空闲」时的兜底轮询间隔：固定间隔主动 `TASK_PULL`，拿到单元或停止任务后停表。
+    /// 「已开始且空闲」时的兜底轮询基准间隔：主动 `TASK_PULL`，拿到单元或停止任务后停表。
     static let idlePullInterval: TimeInterval = 5
+
+    /// 空轮退避上限：连续无任务时兜底轮询按倍数退避到该间隔，避免空队列上按固定节奏猛打。
+    static let idlePullMaxInterval: TimeInterval = 60
 
     /// 失败证据里的日志范围：本次执行前 N 分钟（方案 §7.5 第 7 步）。
     static let evidenceLogWindowMinutes = 10

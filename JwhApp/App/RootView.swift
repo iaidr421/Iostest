@@ -46,12 +46,13 @@ struct RootView: View {
     private var mainShell: some View {
         VStack(spacing: 0) {
             statusHeader
-            TabView {
+            TabView(selection: $state.selectedTab) {
                 ForEach(WebPage.tabPages, id: \.self) { page in
                     WebViewShell(page: page, bridge: environment.bridge)
                         .tabItem {
                             Label(page.title, systemImage: RootView.icon(for: page))
                         }
+                        .tag(page)
                 }
             }
             // PiP 需要一个真实 UIView 承载 AVSampleBufferDisplayLayer。

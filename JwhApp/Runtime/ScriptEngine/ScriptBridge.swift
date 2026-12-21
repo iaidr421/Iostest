@@ -124,12 +124,29 @@ final class ScriptBridge {
         activate: function (bundleId) { call('app', 'activate', { bundleId: String(bundleId) }); }
       };
 
+      var makeElement = function (raw) {
+        if (!raw) { return null; }
+        var element = {
+          token: raw.token,
+          type: raw.type || '',
+          label: raw.label || '',
+          name: raw.name || '',
+          value: raw.value || '',
+          rect: raw.rect || null,
+          point: raw.point || null,
+          exists: function () { return call('ui', 'elementExists', { token: raw.token }); },
+          text: function () { return call('ui', 'elementText', { token: raw.token }); },
+          tap: function () { call('ui', 'elementTap', { token: raw.token }); }
+        };
+        return element;
+      };
+
       ctx.ui = {
         isReady: function () { return call('ui', 'isReady', {}); },
         source: function () { return call('ui', 'source', {}); },
-        find: function (selector) { return call('ui', 'find', { selector: selector }); },
+        find: function (selector) { return makeElement(call('ui', 'find', { selector: selector })); },
         exists: function (selector) { return call('ui', 'exists', { selector: selector }); },
-        waitFor: function (selector, timeoutMs) { return call('ui', 'waitFor', { selector: selector, timeoutMs: timeoutMs }); },
+        waitFor: function (selector, timeoutMs) { return makeElement(call('ui', 'waitFor', { selector: selector, timeoutMs: timeoutMs })); },
         tap: function (selector) { call('ui', 'tap', { selector: selector }); },
         tapAt: function (point) { call('ui', 'tapAt', { point: point }); },
         swipe: function (options) { call('ui', 'swipe', { options: options }); },
@@ -142,6 +159,10 @@ final class ScriptBridge {
         screenshot: function (name) { return call('ui', 'screenshot', { name: String(name || '') }); },
         getClipboard: function () { return call('ui', 'getClipboard', {}); },
         pickFromAlbum: function (count) { call('ui', 'pickFromAlbum', { count: Number(count) || 1 }); }
+      };
+
+      ctx.account = {
+        report: function (account) { call('account', 'report', account || {}); }
       };
 
       ctx.media = {
@@ -198,8 +219,27 @@ final class ScriptBridge {
     private let device: DeviceSnapshot
     /// 素材下载通道；为 nil 时 `ctx.media.fetch/ensureLocal` 仍回 `MEDIA_NOT_READY`。
     private let media: MediaDownloader?
+    /// `ctx.account.report` 的落地回调（由宿主写入 ACCOUNT_STATE 上报器）。
+    private let accountReporter: ((AccountStateReport) -> Void)?
     private let maxSteps: Int
     private let logRingLimit = 500
+
+    /// 控件元素句柄：`ctx.ui.find/waitFor` 命中后返回 token，三个原语按 token 复用。
+    private struct ElementHandle {
+        var token: String
+        var elementId: String?
+        var selector: JSONValue?
+        var type: String
+        var label: String
+        var name: String
+        var value: String
+        var rect: CGRect
+        var createdAt: Date
+    }
+
+    private var elementHandles: [String: ElementHandle] = [:]
+    private var elementSequence = 0
+    private let handleLimit = 32
 
     private var stepCount = 0
     private var wdaCallCount = 0
@@ -222,12 +262,21 @@ final class ScriptBridge {
     private(set) var submitted = false
     private(set) var evidenceNames: [String] = []
 
-    init(params: ScriptParams, wda: WdaClient, logger: ClientLogger, device: DeviceSnapshot, media: MediaDownloader?, maxSteps: Int = 3000) {
+    init(
+        params: ScriptParams,
+        wda: WdaClient,
+        logger: ClientLogger,
+        device: DeviceSnapshot,
+        media: MediaDownloader?,
+        accountReporter: ((AccountStateReport) -> Void)? = nil,
+        maxSteps: Int = 3000
+    ) {
         self.params = params
         self.wda = wda
         self.logger = logger
         self.device = device
         self.media = media
+        self.accountReporter = accountReporter
         self.maxSteps = maxSteps
     }
 
@@ -235,6 +284,14 @@ final class ScriptBridge {
         lock.lock()
         defer { lock.unlock() }
         return canceled
+    }
+
+    /// 脚本是否已经显式给出结论（`success()` / `fail()`）。
+    var hasTermination: Bool {
+        if case .none = termination {
+            return false
+        }
+        return true
     }
 
     func cancel() {
@@ -359,11 +416,14 @@ final class ScriptBridge {
             }
 
         case "ui.find", "ui.exists", "ui.waitFor", "ui.tap", "ui.type":
-            // 元素定位需要在原生侧解析控件树（方案 §7.4.1），本骨架尚未实现。
-            if method == "exists" {
-                return ScriptBridge.success(.bool(false))
-            }
-            return ScriptBridge.failure(code: "UI_ELEMENT_NOT_FOUND", message: "控件定位未实现（占位）")
+            return handleUiElement(method: method, arguments: arguments)
+
+        case "ui.elementExists", "ui.elementText", "ui.elementTap":
+            return handleElementPrimitive(method: method, arguments: arguments)
+
+        // MARK: account
+        case "account.report":
+            return handleAccountReport(arguments)
 
         case "ui.tapAt":
             let point = arguments["point"]
@@ -529,6 +589,385 @@ final class ScriptBridge {
         }
     }
 
+    // MARK: - 控件定位（方案 §7.4.1）
+
+    private struct ParsedSelector {
+        var by: String
+        var value: String
+        var point: (x: Double, y: Double)?
+    }
+
+    private struct BridgeFailure: Error {
+        var code: String
+        var message: String
+    }
+
+    private func handleUiElement(method: String, arguments: JSONValue) -> String {
+        let selector = arguments["selector"]
+        let index = Int(selector?["index"]?.intValue ?? 0)
+
+        // `ctx.wda.typeText(text)` 等价 `ctx.ui.type({}, text)`：不定位，直接向当前焦点输入。
+        if method == "type", ScriptBridge.isEmptySelector(selector) {
+            return typeFocusedText(arguments["text"]?.stringValue ?? "")
+        }
+
+        switch method {
+        case "waitFor":
+            let timeout = Int(arguments["timeoutMs"]?.intValue ?? selector?["timeoutMs"]?.intValue ?? 10_000)
+            return waitForElement(selector: selector, timeoutMs: Swift.max(0, Swift.min(timeout, 60_000)))
+
+        case "exists":
+            return ScriptBridge.success(.bool(locate(selector: selector, index: index) != nil))
+
+        case "find":
+            guard let handle = locate(selector: selector, index: index) else {
+                return ScriptBridge.success(.null)
+            }
+            return ScriptBridge.success(elementJSON(handle))
+
+        case "tap":
+            guard let handle = locate(selector: selector, index: index) else {
+                return ScriptBridge.failure(
+                    code: "UI_ELEMENT_NOT_FOUND",
+                    message: "找不到控件：\(ScriptBridge.describe(selector))"
+                )
+            }
+            return tap(handle)
+
+        case "type":
+            guard let handle = locate(selector: selector, index: index) else {
+                return ScriptBridge.failure(
+                    code: "UI_ELEMENT_NOT_FOUND",
+                    message: "找不到输入框：\(ScriptBridge.describe(selector))"
+                )
+            }
+            switch performTap(handle) {
+            case .failure(let error):
+                return ScriptBridge.failure(code: error.code, message: error.message)
+            case .success:
+                // 聚焦后等键盘弹出再输入（方案 §7.4：先点成焦点再输入）。
+                Thread.sleep(forTimeInterval: 0.4)
+                return typeFocusedText(arguments["text"]?.stringValue ?? "")
+            }
+
+        default:
+            return ScriptBridge.failure(code: FailureCodes.scriptError, message: "未支持的控件操作：\(method)")
+        }
+    }
+
+    /// 查元素：优先 WDA 元素接口，失败再用 `/source` 在原生侧解析（方案 §7.4.1）。
+    private func locate(selector: JSONValue?, index: Int) -> ElementHandle? {
+        guard let parsed = ScriptBridge.parseSelector(selector) else { return nil }
+
+        if parsed.by == "point" {
+            return pointHandle(point: parsed.point)
+        }
+
+        if index == 0, let using = ScriptBridge.wdaUsing(by: parsed.by) {
+            noteWdaCall()
+            if case .success(let elementId) = wda.findElementSync(using: using, value: parsed.value) {
+                noteWdaCall()
+                if case .success(let rect) = wda.elementRectSync(elementId: elementId) {
+                    return register(ElementHandle(
+                        token: "",
+                        elementId: elementId,
+                        selector: selector,
+                        type: "",
+                        label: parsed.value,
+                        name: parsed.by == "id" ? parsed.value : "",
+                        value: "",
+                        rect: rect,
+                        createdAt: Date()
+                    ))
+                }
+            }
+        }
+
+        noteWdaCall()
+        guard case .success(let xml) = wda.sourceSync(), let tree = UiTree.parse(xml) else {
+            return nil
+        }
+        guard let node = tree.find(by: parsed.by, value: parsed.value, index: index) else {
+            return nil
+        }
+        return register(ElementHandle(
+            token: "",
+            elementId: nil,
+            selector: selector,
+            type: node.type,
+            label: node.label.isEmpty ? node.name : node.label,
+            name: node.name,
+            value: node.value,
+            rect: node.frame,
+            createdAt: Date()
+        ))
+    }
+
+    private func pointHandle(point: (x: Double, y: Double)?) -> ElementHandle? {
+        guard let point = point else { return nil }
+        let size = ScriptBridge.screenSize()
+        let centerX = size.width * CGFloat(Swift.min(Swift.max(point.x, 0), 1))
+        let centerY = size.height * CGFloat(Swift.min(Swift.max(point.y, 0), 1))
+        let rect = CGRect(x: centerX - 2, y: centerY - 2, width: 4, height: 4)
+        return register(ElementHandle(
+            token: "",
+            elementId: nil,
+            selector: nil,
+            type: "point",
+            label: "",
+            name: "",
+            value: "",
+            rect: rect,
+            createdAt: Date()
+        ))
+    }
+
+    private func register(_ handle: ElementHandle) -> ElementHandle {
+        lock.lock()
+        elementSequence += 1
+        var handle = handle
+        handle.token = "e\(elementSequence)"
+        elementHandles[handle.token] = handle
+        if elementHandles.count > handleLimit {
+            let overflow = elementHandles.count - handleLimit
+            for key in elementHandles.keys.sorted().prefix(overflow) {
+                elementHandles.removeValue(forKey: key)
+            }
+        }
+        lock.unlock()
+        return handle
+    }
+
+    private func elementJSON(_ handle: ElementHandle) -> JSONValue {
+        let size = ScriptBridge.screenSize()
+        let rx = size.width > 0 ? Double(handle.rect.midX / size.width) : 0.5
+        let ry = size.height > 0 ? Double(handle.rect.midY / size.height) : 0.5
+        return .object([
+            "token": .string(handle.token),
+            "type": .string(handle.type),
+            "label": .string(handle.label),
+            "name": .string(handle.name),
+            "value": .string(handle.value),
+            "rect": .object([
+                "x": .double(Double(handle.rect.minX)),
+                "y": .double(Double(handle.rect.minY)),
+                "width": .double(Double(handle.rect.width)),
+                "height": .double(Double(handle.rect.height))
+            ]),
+            "point": .object([
+                "x": .double(Swift.min(Swift.max(rx, 0), 1)),
+                "y": .double(Swift.min(Swift.max(ry, 0), 1))
+            ])
+        ])
+    }
+
+    private func tap(_ handle: ElementHandle) -> String {
+        switch performTap(handle) {
+        case .success:
+            return ScriptBridge.success(.null)
+        case .failure(let error):
+            return ScriptBridge.failure(code: error.code, message: error.message)
+        }
+    }
+
+    /// 控件点击：frame 内随机取点（向内缩 5%，方案 §7.4），坐标点击失败再退化为元素点击。
+    private func performTap(_ handle: ElementHandle) -> Result<Void, BridgeFailure> {
+        let point = ScriptBridge.randomPoint(in: handle.rect)
+        noteWdaCall()
+        switch wdaResultSync({ completion in
+            self.wda.tapScreenPoint(x: point.x, y: point.y, completion: completion)
+        }) {
+        case .success:
+            return .success(())
+        case .failure(let error):
+            if let elementId = handle.elementId {
+                noteWdaCall()
+                switch wda.clickElementSync(elementId: elementId) {
+                case .success:
+                    return .success(())
+                case .failure(let inner):
+                    return .failure(BridgeFailure(
+                        code: WdaClient.failureCode(for: inner),
+                        message: WdaClient.describe(inner)
+                    ))
+                }
+            }
+            return .failure(BridgeFailure(
+                code: WdaClient.failureCode(for: error),
+                message: WdaClient.describe(error)
+            ))
+        }
+    }
+
+    private func typeFocusedText(_ text: String) -> String {
+        noteWdaCall()
+        return runWdaSync { completion in
+            self.wda.typeText(text, completion: completion)
+        }
+    }
+
+    private func waitForElement(selector: JSONValue?, timeoutMs: Int) -> String {
+        let index = Int(selector?["index"]?.intValue ?? 0)
+        let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1000)
+
+        while true {
+            if isCanceled {
+                return ScriptBridge.failure(code: "TASK_CANCELED", message: "任务已取消")
+            }
+            if let handle = locate(selector: selector, index: index) {
+                return ScriptBridge.success(elementJSON(handle))
+            }
+            if Date() >= deadline { break }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+
+        return ScriptBridge.failure(
+            code: "UI_ELEMENT_NOT_FOUND",
+            message: "等待控件超时（\(timeoutMs)ms）：\(ScriptBridge.describe(selector))"
+        )
+    }
+
+    private func handleElementPrimitive(method: String, arguments: JSONValue) -> String {
+        let token = arguments["token"]?.stringValue ?? ""
+        lock.lock()
+        let handle = elementHandles[token]
+        lock.unlock()
+
+        guard let handle = handle else {
+            if method == "elementExists" {
+                return ScriptBridge.success(.bool(false))
+            }
+            return ScriptBridge.failure(code: "UI_ELEMENT_NOT_FOUND", message: "元素句柄已失效：\(token)")
+        }
+
+        switch method {
+        case "elementExists":
+            if let elementId = handle.elementId {
+                noteWdaCall()
+                if let displayed = wda.elementDisplayedSync(elementId: elementId) {
+                    return ScriptBridge.success(.bool(displayed))
+                }
+            }
+            // 句柄来自控件树解析：重新查一次（页面切换后旧坐标不可信，方案 §7.4）。
+            if let selector = handle.selector {
+                return ScriptBridge.success(.bool(locate(selector: selector, index: 0) != nil))
+            }
+            return ScriptBridge.success(.bool(false))
+
+        case "elementText":
+            if let elementId = handle.elementId {
+                noteWdaCall()
+                let label = wda.elementAttributeSync(elementId: elementId, name: "label") ?? ""
+                let value = wda.elementAttributeSync(elementId: elementId, name: "value") ?? ""
+                let text = !label.isEmpty ? label : value
+                if !text.isEmpty {
+                    return ScriptBridge.success(.string(text))
+                }
+            }
+            return ScriptBridge.success(.string(handle.label.isEmpty ? handle.value : handle.label))
+
+        case "elementTap":
+            return tap(handle)
+
+        default:
+            return ScriptBridge.failure(code: FailureCodes.scriptError, message: "未支持的元素操作：\(method)")
+        }
+    }
+
+    private static func parseSelector(_ selector: JSONValue?) -> ParsedSelector? {
+        guard let selector = selector, selector.objectValue != nil else { return nil }
+        let by = (selector["by"]?.stringValue ?? "label").lowercased()
+
+        if by == "point" {
+            let value = selector["value"]
+            let x = value?["rx"]?.doubleValue ?? value?["x"]?.doubleValue ?? selector["rx"]?.doubleValue ?? 0.5
+            let y = value?["ry"]?.doubleValue ?? value?["y"]?.doubleValue ?? selector["ry"]?.doubleValue ?? 0.5
+            return ParsedSelector(by: by, value: "", point: (x, y))
+        }
+
+        let text = selector["value"]?.stringValue ?? ""
+        guard !text.isEmpty else { return nil }
+        return ParsedSelector(by: by, value: text, point: nil)
+    }
+
+    private static func wdaUsing(by: String) -> String? {
+        switch by {
+        case "label":
+            return "name"
+        case "id":
+            return "accessibility id"
+        case "predicate":
+            return "predicate string"
+        case "classchain", "class chain":
+            return "class chain"
+        case "xpath":
+            return "xpath"
+        default:
+            return nil
+        }
+    }
+
+    private static func isEmptySelector(_ selector: JSONValue?) -> Bool {
+        guard let selector = selector, let pairs = selector.objectValue else { return true }
+        return pairs.isEmpty || pairs["by"] == nil
+    }
+
+    private static func describe(_ selector: JSONValue?) -> String {
+        guard let selector = selector else { return "（未提供选择器）" }
+        return selector.canonicalJSONString
+    }
+
+    private static func randomPoint(in rect: CGRect) -> (x: Double, y: Double) {
+        let inset = rect.insetBy(dx: rect.width * 0.05, dy: rect.height * 0.05)
+        guard inset.width > 1, inset.height > 1 else {
+            return (Double(rect.midX), Double(rect.midY))
+        }
+        return (
+            Double.random(in: Double(inset.minX)...Double(inset.maxX)),
+            Double.random(in: Double(inset.minY)...Double(inset.maxY))
+        )
+    }
+
+    private static func screenSize() -> CGSize {
+        if Thread.isMainThread {
+            return UIScreen.main.bounds.size
+        }
+        return DispatchQueue.main.sync { UIScreen.main.bounds.size }
+    }
+
+    // MARK: - 账号状态（方案 §5.3 ACCOUNT_STATE）
+
+    private func handleAccountReport(_ arguments: JSONValue) -> String {
+        let platform = Int(arguments["platform"]?.intValue ?? 0)
+        let name = (arguments["accountName"]?.stringValue ?? arguments["name"]?.stringValue ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let ref = (arguments["accountRef"]?.stringValue ?? arguments["ref"]?.stringValue ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let status = Int(arguments["loginStatus"]?.intValue ?? arguments["status"]?.intValue ?? 10)
+
+        guard !name.isEmpty || !ref.isEmpty else {
+            return ScriptBridge.failure(
+                code: FailureCodes.scriptError,
+                message: "account.report 需要 accountName 或 accountRef"
+            )
+        }
+
+        let report = AccountStateReport(
+            accountId: arguments["accountId"]?.stringValue ?? "",
+            accountName: name,
+            accountRef: ref,
+            platform: platform,
+            loginStatus: status,
+            checkedAt: Envelope.nowMilliseconds()
+        )
+        accountReporter?(report)
+        logger.info(
+            "账号状态上报：platform=\(platform) account=\(name.isEmpty ? ref : name) loginStatus=\(status)",
+            tag: "Script"
+        )
+        return ScriptBridge.success(.null)
+    }
+
     // MARK: - 工具
 
     private func appendLog(method: String, message: String) {
@@ -637,52 +1076,108 @@ final class ScriptBridge {
             )
         }
 
-        // 前台校验：端点不可用时只记录日志；拿到了前台 bundleId 就要求它确实是本脚本的目标 App。
-        let observed = waitForFrontmostAppChange(timeout: 8)
-        guard observed.available else {
-            logger.warn("WDA /wda/activeAppInfo 不可用，跳过 openUrl 前台校验：\(url.absoluteString)", tag: "Script")
-            return ScriptBridge.success(.null)
-        }
-        guard let frontBundleId = observed.bundleId,
-              !frontBundleId.isEmpty,
-              frontBundleId != (Bundle.main.bundleIdentifier ?? "") else {
-            return ScriptBridge.failure(
-                code: "APP_LAUNCH_FAILED",
-                message: "链接已交给系统，但前台 App 未切换：\(url.absoluteString)"
-            )
-        }
-        if let expected = lastAppBundleId, !expected.isEmpty, frontBundleId != expected {
-            return ScriptBridge.failure(
-                code: "APP_LAUNCH_FAILED",
-                message: "链接已打开，但前台是 \(frontBundleId)，不是目标 App \(expected)：\(url.absoluteString)"
-            )
-        }
-        logger.info("openUrl 已拉起目标 App（\(frontBundleId)）：\(url.absoluteString)", tag: "Script")
-        return ScriptBridge.success(.null)
+        // 前台判定：通用链接常常先落到 Safari（再弹「在小红书中打开此页」），
+        // 中间态不算失败——等到目标 App 出现，或点掉系统确认条后继续等。
+        return awaitTargetApplication(url: url)
     }
 
-    /// 轮询 `/wda/activeAppInfo`，直到前台不再是本 App。
-    /// `available = false` 表示端点不可用（无法判定）；否则 `bundleId` 是观察到的前台 App。
-    private func waitForFrontmostAppChange(timeout: TimeInterval) -> (available: Bool, bundleId: String?) {
+    /// 等前台切到目标 App（`ctx.app.launch/activate` 指定的 bundleId）。
+    ///
+    /// 判定口径（方案 §7.4 `ctx.app.openUrl`）：
+    /// - 目标 App 出现在前台 → 成功；
+    /// - Safari 先接住链接 → 找「打开 / Open」确认条并点掉，然后继续等目标 App（最多点 3 次）；
+    /// - `/wda/activeAppInfo` 不可用 → 只告警并按成功处理（无法判定）；
+    /// - 只有**超时后**仍停在本 App 或停在别的 App 才报 `APP_LAUNCH_FAILED`，中间态不失败。
+    private func awaitTargetApplication(url: URL) -> String {
         let ownBundleId = Bundle.main.bundleIdentifier ?? ""
-        let deadline = Date().addingTimeInterval(timeout)
-        var observedBundleId: String?
-        repeat {
-            if isCanceled { return (true, observedBundleId) }
+        let expected = lastAppBundleId
+        var deadline = Date().addingTimeInterval(ScriptBridge.openUrlForegroundTimeout)
+        let overallDeadline = Date().addingTimeInterval(ScriptBridge.openUrlForegroundTimeout * 3)
+        var promptTaps = 0
+        var lastObserved: String?
+
+        while Date() < deadline && Date() < overallDeadline {
+            if isCanceled {
+                return ScriptBridge.failure(code: "TASK_CANCELED", message: "任务已取消")
+            }
+
             noteWdaCall()
-            switch wda.requestSync(path: "/wda/activeAppInfo", method: "GET", body: nil, timeout: 5) {
-            case .failure:
-                return (false, nil)
-            case .success(let value):
-                let bundleId = value["value"]?["bundleId"]?.stringValue ?? ""
-                if !bundleId.isEmpty {
-                    observedBundleId = bundleId
-                    if bundleId != ownBundleId { return (true, bundleId) }
+            let result = wda.requestSync(path: "/wda/activeAppInfo", method: "GET", body: nil, timeout: 5)
+            guard case .success(let value) = result else {
+                logger.warn(
+                    "WDA /wda/activeAppInfo 不可用，跳过 openUrl 前台校验：\(url.absoluteString)",
+                    tag: "Script"
+                )
+                return ScriptBridge.success(.null)
+            }
+
+            let front = value["value"]?["bundleId"]?.stringValue ?? ""
+            if !front.isEmpty {
+                lastObserved = front
+            }
+
+            if !front.isEmpty && front != ownBundleId {
+                if let expected = expected, !expected.isEmpty {
+                    if front == expected {
+                        logger.info("openUrl 已拉起目标 App（\(front)）：\(url.absoluteString)", tag: "Script")
+                        return ScriptBridge.success(.null)
+                    }
+                } else {
+                    logger.info("openUrl 已切到前台 App（\(front)）：\(url.absoluteString)", tag: "Script")
+                    return ScriptBridge.success(.null)
                 }
             }
-            Thread.sleep(forTimeInterval: 0.3)
-        } while Date() < deadline
-        return (true, observedBundleId)
+
+            // Safari 接住通用链接：点掉「打开」确认条后继续等目标 App（中间态不判失败）。
+            if front == "com.apple.mobilesafari", promptTaps < 3, tapSafariOpenPromptIfPresent() {
+                promptTaps += 1
+                deadline = Swift.max(deadline, Date().addingTimeInterval(ScriptBridge.openUrlForegroundTimeout))
+            }
+
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+
+        if let observed = lastObserved, !observed.isEmpty, observed != ownBundleId {
+            let target = expected?.isEmpty == false ? expected! : "（未先 launch/activate，无法确定目标）"
+            return ScriptBridge.failure(
+                code: "APP_LAUNCH_FAILED",
+                message: "链接已交给系统，但前台停在 \(observed)，不是目标 App \(target)：\(url.absoluteString)"
+            )
+        }
+        return ScriptBridge.failure(
+            code: "APP_LAUNCH_FAILED",
+            message: "链接已交给系统，但前台 App 未切换：\(url.absoluteString)"
+        )
+    }
+
+    /// 点掉 Safari 的「在小红书中打开此页」确认条 / 系统「打开」按钮；返回是否点了。
+    private func tapSafariOpenPromptIfPresent() -> Bool {
+        noteWdaCall()
+        guard case .success(let xml) = wda.sourceSync(timeout: 10), let tree = UiTree.parse(xml) else {
+            return false
+        }
+
+        let labels = ["打开", "Open", "在小红书中打开此页"]
+        guard let button = tree.firstButton(labels: labels) else { return false }
+
+        let center = tree.normalizedCenter(of: button)
+        let title = button.label.isEmpty ? button.name : button.label
+        logger.info("检测到 Safari 通用链接确认条，点击「\(title)」后继续等待目标 App", tag: "Script")
+
+        noteWdaCall()
+        switch wdaResultSync({ completion in
+            self.wda.tapScreenPoint(
+                x: Double(tree.screenSize.width) * center.x,
+                y: Double(tree.screenSize.height) * center.y,
+                completion: completion
+            )
+        }) {
+        case .success:
+            return true
+        case .failure(let error):
+            logger.warn("点击确认条失败：\(WdaClient.describe(error))", tag: "Script")
+            return false
+        }
     }
 
     private func waitUntilApplicationActive(timeout: TimeInterval) -> Bool {
@@ -736,6 +1231,9 @@ final class ScriptBridge {
         wdaCallCount += 1
         lock.unlock()
     }
+
+    /// `ctx.app.openUrl` 的前台判定窗口：通用链接先经 Safari 再进目标 App，需要留足时间。
+    private static let openUrlForegroundTimeout: TimeInterval = 20
 
     /// `ctx.app.openUrl(url)` 的入参校验：只接受 https，避免脚本用任意 scheme 探测本机 App（方案 §7.4）。
     static func openableURL(_ value: String) -> URL? {

@@ -25,6 +25,8 @@ final class ScriptEngine {
     private let wda: WdaClient
     private let device: DeviceSnapshot
     private let media: MediaDownloader?
+    /// `ctx.account.report` 落地回调（方案 §5.3 `ACCOUNT_STATE`）。
+    private let accountReporter: ((AccountStateReport) -> Void)?
 
     private var bridge: ScriptBridge?
     private var context: JSContext?
@@ -32,15 +34,26 @@ final class ScriptEngine {
     private let cancelLock = NSLock()
     private var cancelRequested = false
 
-    init(logger: ClientLogger, wda: WdaClient, device: DeviceSnapshot, media: MediaDownloader? = nil) {
+    init(
+        logger: ClientLogger,
+        wda: WdaClient,
+        device: DeviceSnapshot,
+        media: MediaDownloader? = nil,
+        accountReporter: ((AccountStateReport) -> Void)? = nil
+    ) {
         self.logger = logger
         self.wda = wda
         self.device = device
         self.media = media
+        self.accountReporter = accountReporter
     }
 
     /// 执行一个单元的脚本。
-    func run(script: String, params: ScriptParams, maxSteps: Int = 3000, completion: @escaping (Outcome) -> Void) {
+    ///
+    /// `scripts` 按求值顺序排列：zip 包里的库文件在前、入口文件最后（同一 JSContext 共享全局）。
+    /// 若入口按方案 §7.2 导出了 `run(ctx)`，宿主在求值后调用一次；历史单文件脚本
+    /// （直接调用 `ctx.result.success/fail`）不受影响。
+    func run(scripts: [String], params: ScriptParams, maxSteps: Int = 3000, completion: @escaping (Outcome) -> Void) {
         queue.async {
             let startedAt = Date()
             let bridge = ScriptBridge(
@@ -49,6 +62,7 @@ final class ScriptEngine {
                 logger: self.logger,
                 device: self.device,
                 media: self.media,
+                accountReporter: self.accountReporter,
                 maxSteps: maxSteps
             )
             self.bridge = bridge
@@ -81,7 +95,20 @@ final class ScriptEngine {
                 return
             }
 
-            let result = context.evaluateScript(script)
+            var result: JSValue?
+            for script in scripts {
+                result = context.evaluateScript(script)
+                if bridge.hasTermination || exceptionText != nil {
+                    break
+                }
+            }
+
+            // 方案 §7.2：入口统一导出 `run(ctx)`，宿主只调用一次；历史脚本自己调 result.* 时不会走到这里。
+            if !bridge.hasTermination, exceptionText == nil,
+               let entry = context.objectForKeyedSubscript("run"), !entry.isUndefined, entry.isFunction,
+               let ctxValue = context.objectForKeyedSubscript("ctx") {
+                result = entry.call(withArguments: [ctxValue])
+            }
 
             switch bridge.termination {
             case .success:

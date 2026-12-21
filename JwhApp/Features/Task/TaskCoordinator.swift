@@ -4,7 +4,7 @@ import Foundation
 ///
 /// 主线链路：
 /// `TASK_PULL` / `TASK_ASSIGN` → 校验（WDA / 脚本缓存 / runs）→ `TASK_ACCEPT`
-/// → `TASK_ACCEPT_OK` → 执行脚本 →（失败时采集并上传失败截图 + 控件树 + 日志包）
+/// → `TASK_ACCEPT_OK` → 执行脚本 →（失败时采集并上传失败截图 + 控件树 + 日志文本）
 /// → `TASK_RESULT` → `RESULT_ACK` → 清理 → 再 `TASK_PULL`。
 ///
 /// 接收侧下载（本轮补齐）：
@@ -80,6 +80,8 @@ final class TaskCoordinator {
     private let evidenceCollector: EvidenceCollector
     private let scripts: ScriptPackageStore
     private let media: MediaDownloader
+    private let accounts: AccountStateReporter
+    private let dailyRun: DailyRunTracker
 
     private var execution: Execution?
     private var pendingAccept: PendingAccept?
@@ -88,8 +90,11 @@ final class TaskCoordinator {
     private var recentUnits: [RecentUnit] = []
     /// 服务端未实现 `TASK_PULL` 时置 false，避免空转重试。
     private var pullSupported = true
-    /// 「已开始且空闲」时的兜底轮询定时器（固定间隔主动 `TASK_PULL`）。
+    /// 「已开始且空闲」时的兜底轮询定时器（空轮按指数退避，拿到单元或停止任务即停）。
     private var idlePollTimer: DispatchSourceTimer?
+    /// 兜底轮询的当前间隔：连续空轮逐次翻倍，上限 `AppConfig.idlePullMaxInterval`；
+    /// 拿到单元或重新开始任务时回到基准 `AppConfig.idlePullInterval`。
+    private var idlePollInterval = AppConfig.idlePullInterval
     /// 是否有 `TASK_PULL` 在途：避免兜底轮询与「结果后拉取」重叠成两次拉取。
     private var isPulling = false
 
@@ -107,7 +112,9 @@ final class TaskCoordinator {
         wda: WdaClient,
         state: AppState,
         secureStore: SecureStore,
-        device: DeviceSnapshot
+        device: DeviceSnapshot,
+        accounts: AccountStateReporter,
+        dailyRun: DailyRunTracker
     ) {
         self.socket = socket
         self.logger = logger
@@ -115,6 +122,8 @@ final class TaskCoordinator {
         self.state = state
         self.secureStore = secureStore
         self.device = device
+        self.accounts = accounts
+        self.dailyRun = dailyRun
         self.uploader = MediaUploader(socket: socket, logger: logger)
         self.evidenceCollector = EvidenceCollector(wda: wda, logger: logger, uploader: uploader)
         self.scripts = ScriptPackageStore(logger: logger)
@@ -162,7 +171,9 @@ final class TaskCoordinator {
 
             self.isRunning = true
             self.pullSupported = true
+            self.idlePollInterval = AppConfig.idlePullInterval
             self.state.taskRunning = true
+            self.dailyRun.start()
             self.publishState("已开始，正在拉取任务")
             self.emitTaskState()
             self.logger.info("开始任务：TASK_PULL + 清空 Device.TaskPaused", tag: "Task")
@@ -176,6 +187,7 @@ final class TaskCoordinator {
         let hadUnit = execution != nil
         isRunning = false
         state.taskRunning = false
+        dailyRun.stop()
         stopIdlePoll()
 
         if let exec = execution {
@@ -226,6 +238,7 @@ final class TaskCoordinator {
             }
         }
         if isRunning && execution == nil {
+            idlePollInterval = AppConfig.idlePullInterval
             schedulePull(after: 1)
         }
         if isRunning {
@@ -317,9 +330,10 @@ final class TaskCoordinator {
             case "TASK_ASSIGN":
                 self.handleTaskAssignBody(response.body, fromPull: true)
             case "ACK":
-                // 服务端无任务时回 `ACK{hasTask=false}`：不即刻重试，交给兜底轮询按固定间隔拉。
+                // 服务端无任务时回 `ACK{hasTask=false}`：按退避间隔续拉，不在空队列上固定节奏猛打。
                 let reason = response.body["reason"]?.stringValue ?? "-"
-                self.logger.debug("TASK_PULL 无任务（\(reason)），等待兜底轮询", tag: "Task")
+                self.logger.debug("TASK_PULL 无任务（\(reason)），退避后再拉", tag: "Task")
+                self.backOffIdlePull()
             case "ERROR":
                 let code = response.body["code"]?.stringValue ?? ""
                 if code == "UNSUPPORTED_COMMAND" {
@@ -327,8 +341,11 @@ final class TaskCoordinator {
                     self.stopIdlePoll()
                     self.logger.warn("服务端未实现 TASK_PULL，改为等待推送", tag: "Task")
                     self.publishState("已开始，等待任务推送（服务端未实现 TASK_PULL）")
-                } else if code == "BUSY" || code == "RATE_LIMITED" || code == "INTERNAL_ERROR" {
-                    self.schedulePull(after: AppConfig.pullRetryDelay * 2)
+                } else if code == "BUSY" || code == "RATE_LIMITED" || code == "INTERNAL_ERROR"
+                    || code == "SERVICE_UNAVAILABLE" {
+                    // 真故障（5xx/超时等）由服务端映射为 SERVICE_UNAVAILABLE：本端留痕并退避重试。
+                    self.logger.warn("TASK_PULL 失败：\(code)，退避后再拉", tag: "Task")
+                    self.backOffIdlePull()
                 } else {
                     self.logger.warn("TASK_PULL 被拒：\(code)", tag: "Task")
                 }
@@ -383,20 +400,20 @@ final class TaskCoordinator {
             noteScriptNeeded(unit)
         case .failure(.unreadable):
             reject(unit: unit, code: FailureCodes.scriptMissing, message: "脚本不可读")
-        case .success(let script):
+        case .success(let bundle):
             logger.info(
                 "接受单元 \(unit.unitKey)：scriptVersionId=\(unit.scriptVersionId) runs=\(unit.runs) timeout=\(unit.timeoutSec)s",
                 tag: "Task"
             )
             publishState("已接受 taskId=\(unit.taskId)，等待服务端确认")
             remember(unit.unitKey)
-            accept(unit: unit, script: script, attempt: 0)
+            accept(unit: unit, script: bundle, attempt: 0)
         }
     }
 
     /// `TASK_ACCEPT` 握手（方案 §5.3）：只有收到 `TASK_ACCEPT_OK` 才执行；
     /// 未收到时用同一 `attemptId` 重发，仍失败则放弃并等租约（120 秒）回收。
-    private func accept(unit: TaskUnit, script: String, attempt: Int) {
+    private func accept(unit: TaskUnit, script: ScriptPackageStore.ScriptBundle, attempt: Int) {
         if pendingAccept == nil {
             pendingAccept = PendingAccept(taskId: unit.taskId, attemptId: unit.attemptId) { [weak self] ok, code in
                 guard let self = self else { return }
@@ -452,13 +469,22 @@ final class TaskCoordinator {
 
     // MARK: - 执行
 
-    private func beginExecution(unit: TaskUnit, script: String) {
-        // 拿到单元：停掉空闲兜底轮询，执行结束后由 afterUnitFinished 重新拉起。
+    private func beginExecution(unit: TaskUnit, script: ScriptPackageStore.ScriptBundle) {
+        // 拿到单元：停掉空闲兜底轮询并把退避归零，执行结束后由 afterUnitFinished 重新拉起。
         stopIdlePoll()
+        idlePollInterval = AppConfig.idlePullInterval
         currentTaskId = unit.taskId
         currentAttemptId = unit.attemptId
 
-        let engine = ScriptEngine(logger: logger, wda: wda, device: device, media: media)
+        let engine = ScriptEngine(
+            logger: logger,
+            wda: wda,
+            device: device,
+            media: media,
+            accountReporter: { [weak self] report in
+                self?.accounts.report(report)
+            }
+        )
         let timeoutItem = DispatchWorkItem { [weak self] in
             guard let self = self, let exec = self.execution, exec.unit.unitKey == unit.unitKey else { return }
             self.execution?.stopReason = .timeout
@@ -530,10 +556,10 @@ final class TaskCoordinator {
         }
     }
 
-    private func runScript(unit: TaskUnit, script: String, engine: ScriptEngine) {
+    private func runScript(unit: TaskUnit, script: ScriptPackageStore.ScriptBundle, engine: ScriptEngine) {
         publishState("执行中 taskId=\(unit.taskId)（runs=\(unit.runs)）")
         emitTaskState()
-        engine.run(script: script, params: ScriptParams.make(from: unit)) { [weak self] outcome in
+        engine.run(scripts: script.scripts, params: ScriptParams.make(from: unit)) { [weak self] outcome in
             self?.finishExecution(unit: unit, outcome: outcome)
         }
     }
@@ -598,7 +624,7 @@ final class TaskCoordinator {
         }
     }
 
-    /// 失败路径（方案 §7.5 第 7 步）：先采集失败截图 + 控件树 + 日志包并上传，再报 `TASK_RESULT`。
+    /// 失败路径（方案 §7.5 第 7 步）：先采集失败截图 + 控件树 + 日志文本并上传，再报 `TASK_RESULT`。
     private func completeWithFailure(
         unit: TaskUnit,
         outcome: ScriptEngine.Outcome,
@@ -715,19 +741,20 @@ final class TaskCoordinator {
         }
     }
 
-    /// 已开始且空闲时的兜底轮询：固定间隔主动 `TASK_PULL`。
+    /// 已开始且空闲时的兜底轮询：按当前退避间隔主动 `TASK_PULL`。
     ///
     /// 仅作推送的补充——开始任务、结果回传后、重连各拉一次仍然保留；
-    /// 无任务空回执、拉取无应答或被拒后由本定时器按 `AppConfig.idlePullInterval` 续拉，
-    /// 拿到单元（`beginExecution`）或停止任务（`stopTask`）时停表。`isPulling` + `pullUnit` 的前置
-    /// 条件保证与服务端推送、结果后拉取重叠时不会并发发两次 `TASK_PULL`。
+    /// 无任务空回执、拉取无应答或被拒后由本定时器按 `idlePollInterval` 续拉，
+    /// 空轮逐次翻倍退避到 `AppConfig.idlePullMaxInterval`，拿到单元（`beginExecution`）
+    /// 或停止任务（`stopTask`）时停表。`isPulling` + `pullUnit` 的前置条件保证与服务端推送、
+    /// 结果后拉取重叠时不会并发发两次 `TASK_PULL`。
     private func startIdlePoll() {
         guard idlePollTimer == nil, isRunning, pullSupported else { return }
 
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(
-            deadline: .now() + AppConfig.idlePullInterval,
-            repeating: AppConfig.idlePullInterval
+            deadline: .now() + idlePollInterval,
+            repeating: idlePollInterval
         )
         timer.setEventHandler { [weak self] in
             guard let self = self else { return }
@@ -739,7 +766,22 @@ final class TaskCoordinator {
         }
         idlePollTimer = timer
         timer.resume()
-        logger.debug("空闲兜底轮询已启动（\(Int(AppConfig.idlePullInterval))s）", tag: "Task")
+        logger.debug("空闲兜底轮询已启动（\(Int(idlePollInterval))s）", tag: "Task")
+    }
+
+    /// 空转退避：连续空轮把兜底轮询间隔翻倍（上限 `AppConfig.idlePullMaxInterval`），
+    /// 避免空队列上按固定间隔无限猛打；拿到单元或重新开始任务时回到基准间隔。
+    private func backOffIdlePull() {
+        guard isRunning, pullSupported else { return }
+
+        idlePollInterval = min(idlePollInterval * 2, AppConfig.idlePullMaxInterval)
+        guard idlePollTimer != nil else {
+            // 兜底轮询不在跑（例如刚被停掉）：按退避间隔补一次拉取，拉取应答会继续驱动退避。
+            schedulePull(after: idlePollInterval)
+            return
+        }
+        stopIdlePoll()
+        startIdlePoll()
     }
 
     private func stopIdlePoll() {
@@ -1035,7 +1077,8 @@ final class TaskCoordinator {
             "taskId": .optional(currentTaskId),
             "attemptId": .optional(currentAttemptId),
             "summary": .string(state.taskSummary),
-            "completedRunsToday": .int(Int64(completedRunsToday))
+            "completedRunsToday": .int(Int64(completedRunsToday)),
+            "todayRunSeconds": .int(Int64(dailyRun.todaySeconds))
         ])
         onTaskStateEvent?(payload)
     }

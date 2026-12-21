@@ -11,9 +11,10 @@ import WebKit
 final class NativeBridge: NSObject, WKScriptMessageHandler {
     static let handlerName = "emm2Native"
 
-    /// 白名单方法。
+    /// 白名单方法（含页面跳转与公告读写）。
     static let allowedMethods: Set<String> = [
-        "login", "startTask", "stopTask", "getDeviceStatus", "openWithdrawal", "openSupport", "getSession"
+        "login", "startTask", "stopTask", "getDeviceStatus", "openWithdrawal", "openSupport", "getSession",
+        "getNotices", "markNoticesRead", "getAppInfo", "switchTab"
     ]
 
     /// 注入到页面文档开头的桥接脚本：暴露 `window.Emm2Native.invoke(method, payload)`（返回 Promise）
@@ -103,7 +104,8 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
     }
 
     func emitNoticeUpdated() {
-        emit(event: "noticeUpdated", payload: .object(["unread": .int(Int64(environment?.state.noticeUnread ?? 0))]))
+        guard let environment = environment else { return }
+        emit(event: "noticeUpdated", payload: environment.notices.payload())
     }
 
     func emitBalanceUpdated() {
@@ -164,6 +166,41 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
 
         case "getDeviceStatus":
             reply(to: replyTarget, callId: callId, ok: true, payload: environment.deviceStatusPayload())
+
+        case "getAppInfo":
+            // 版本号统一由原生下发（页面不写死），来源 Info.plist 的 MARKETING_VERSION / CURRENT_PROJECT_VERSION。
+            reply(to: replyTarget, callId: callId, ok: true, payload: .object([
+                "appVersion": .string(AppConfig.appVersionShort),
+                "appBuild": .string(AppConfig.appBuild),
+                "appVersionText": .string(AppConfig.appVersionText),
+                "platform": .int(Int64(AppConfig.platform)),
+                "model": .string(environment.device.model),
+                "osVersion": .string(environment.device.osVersion)
+            ]))
+
+        case "getNotices":
+            environment.notices.refresh { payload in
+                self.reply(to: replyTarget, callId: callId, ok: true, payload: payload)
+            }
+
+        case "markNoticesRead":
+            // 「全部已读」回写原生：原生负责持久化已读明细并推 noticeUpdated（服务端无已读上报接口）。
+            let ids = (payload["ids"] as? [Any])?.compactMap { $0 as? String } ?? []
+            let markAll = payload["all"] as? Bool ?? ids.isEmpty
+            let result = environment.notices.markRead(ids: markAll ? [] : ids)
+            self.emit(event: "noticeUpdated", payload: result)
+            reply(to: replyTarget, callId: callId, ok: true, payload: result)
+
+        case "switchTab":
+            let tab = (payload["tab"] as? String ?? "").lowercased()
+            guard let page = WebPage(rawValue: tab), WebPage.tabPages.contains(page) else {
+                reply(to: replyTarget, callId: callId, ok: false, payload: NativeBridge.errorPayload(code: "INVALID_ARGUMENT", message: "未知标签页：\(tab)"))
+                return
+            }
+            DispatchQueue.main.async {
+                environment.state.selectedTab = page
+            }
+            reply(to: replyTarget, callId: callId, ok: true, payload: .object(["tab": .string(page.rawValue)]))
 
         case "login":
             let loginName = (payload["loginName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

@@ -594,7 +594,7 @@ final class SocketClient {
     static let knownCommands: Set<String> = [
         "TASK_ASSIGN", "TASK_ACCEPT_OK", "TASK_CANCEL", "RESULT_ACK", "SCREEN_SNAPSHOT",
         "SCRIPT_SYNC", "MEDIA_BEGIN", "MEDIA_READY", "MEDIA_END", "MEDIA_RESULT", "MEDIA_PUSH",
-        "CLIENT_LOG_FETCH", "DEVICE_CONFIG", "DEVICE_MAINT", "USER_BIND_OK", "ACK"
+        "CLIENT_LOG_FETCH", "DEVICE_CONFIG", "DEVICE_MAINT", "USER_BIND_OK", "ACK", "ACCOUNT_STATE_OK"
     ]
 
     // MARK: - 断线与重连
