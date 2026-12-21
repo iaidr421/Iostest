@@ -195,7 +195,7 @@ final class UiTree {
         if inner.hasSuffix("]") { inner.removeLast() }
 
         var attributes: [String: String] = [:]
-        for part in inner.split(separator: " and ") {
+        for part in inner.components(separatedBy: " and ") {
             let condition = part.trimmingCharacters(in: .whitespaces)
             guard condition.hasPrefix("@"), let equal = condition.firstIndex(of: "=") else { continue }
             let attribute = String(condition[condition.index(after: condition.startIndex)..<equal])

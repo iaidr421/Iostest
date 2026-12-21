@@ -105,7 +105,8 @@ final class ScriptEngine {
 
             // 方案 §7.2：入口统一导出 `run(ctx)`，宿主只调用一次；历史脚本自己调 result.* 时不会走到这里。
             if !bridge.hasTermination, exceptionText == nil,
-               let entry = context.objectForKeyedSubscript("run"), !entry.isUndefined, entry.isFunction,
+               let entry = context.objectForKeyedSubscript("run"), !entry.isUndefined,
+               JSObjectIsFunction(context.jsGlobalContextRef, entry.jsValueRef),
                let ctxValue = context.objectForKeyedSubscript("ctx") {
                 result = entry.call(withArguments: [ctxValue])
             }
