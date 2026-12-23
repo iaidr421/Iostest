@@ -15,8 +15,10 @@ final class AppState: ObservableObject {
     @Published var status: String = "就绪"
     @Published var logs: String = ""
     @Published var running: Bool = false
+    @Published var exporting: Bool = false
 
     private let api = WdaApi()
+    private let exporter = IpaExporter()
     private var task: Task<Void, Never>?
 
     func start() {
@@ -60,6 +62,58 @@ final class AppState: ObservableObject {
     func stop() {
         task?.cancel()
         status = "正在停止..."
+    }
+
+    /// 导出小红书 IPA 并通过 HTTP 服务分享
+    func exportIpa() {
+        guard !exporting else { return }
+        exporting = true
+        status = "正在导出..."
+        log("开始导出小红书 IPA")
+
+        Task {
+            do {
+                // TrollStore root 权限，直接读文件系统
+                let ipaURL = try exporter.exportIpa(bundleId: "com.xingin.discover", log: log)
+                try exporter.startServer(log: log)
+                status = "等待下载"
+                log("下载地址: http://\(getDeviceIP()):\(exporter.serverPort)/\(ipaURL.lastPathComponent)")
+                log("下载完成后可点击「停止导出」关闭服务")
+            } catch {
+                log("导出失败: " + error.localizedDescription)
+                status = "导出出错"
+            }
+            exporting = false
+        }
+    }
+
+    func stopExport() {
+        exporter.stopServer()
+        status = "就绪"
+        log("HTTP 服务已关闭")
+    }
+
+    private func getDeviceIP() -> String {
+        var address = "手机IP"
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return address }
+        defer { freeifaddrs(ifaddr) }
+        for ptr in sequence(first: firstAddr, next: { $0.pointee.ifa_next }) {
+            let interface = ptr.pointee
+            let addrFamily = interface.ifa_addr.pointee.sa_family
+            if addrFamily == UInt8(AF_INET) {
+                let name = String(cString: interface.ifa_name)
+                if name == "en0" {
+                    var addr = interface.ifa_addr.pointee
+                    var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    getnameinfo(&addr, socklen_t(interface.ifa_addr.pointee.sa_len),
+                                &hostname, socklen_t(hostname.count),
+                                nil, 0, NI_NUMERICHOST)
+                    address = String(cString: hostname)
+                }
+            }
+        }
+        return address
     }
 
     /// 等待 WDA 就绪：每 2 秒探测一次，最多等 5 分钟（可用「停止」中断）
@@ -126,6 +180,22 @@ struct HomeView: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(!state.running)
+            }
+
+            HStack(spacing: 16) {
+                Button(action: state.exportIpa) {
+                    Text("导出 IPA")
+                        .frame(width: 120, height: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .disabled(state.exporting || state.running)
+
+                Button(action: state.stopExport) {
+                    Text("停止导出")
+                        .frame(width: 100, height: 36)
+                }
+                .buttonStyle(.bordered)
             }
 
             ScrollView {
